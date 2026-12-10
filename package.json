@@ -4,7 +4,11 @@
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.3.4",
   "scripts": {
-    "dev": "pnpm --filter @inlark/desktop dev",
+    "dev": "cargo run -p inlark --",
+    "dev:electron": "pnpm --filter @inlark/desktop dev",
+    "dev:native": "cargo run -p inlark --",
+    "build:native": "cargo build --locked --release -p inlark",
+    "test:native": "cargo test --locked --workspace",
     "dev:web": "pnpm --filter @inlark/desktop dev:web",
     "dev:marketing": "pnpm --filter @inlark/marketing dev",
     "build": "turbo build",

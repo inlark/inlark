@@ -15,3 +15,4 @@ test-results/
 .test-data/
 .flatpak-builder/
 result
+/target/

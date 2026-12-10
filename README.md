@@ -142,15 +142,38 @@ Optional OpenPGP email encryption is available for each sending address under **
 
 ## Build from source
 
+### Rust desktop
+
+The native desktop app uses GPUI for its windows and controls and Blitz for HTML messages. The mail service, IMAP/SMTP and JMAP providers, OpenPGP, and account discovery run locally in Rust.
+
+[Inbox](docs/screenshots/native-inbox.png) · [Light appearance](docs/screenshots/native-inbox-light.png) · [HTML reader](docs/screenshots/native-reader.png) · [Composer](docs/screenshots/native-composer.png)
+
+```sh
+nix develop .#native      # Linux development shell
+cargo run --locked -p inlark -- --demo
+cargo run --locked -p inlark
+cargo test --locked --workspace
+```
+
+`pnpm dev` also launches the Rust desktop app when Cargo is on your path. `nix build .#inlark-native` builds an installable Linux package.
+
+The demo opens a temporary profile with sample messages. To try your own account in a separate profile, set `INLARK_DATA_DIR` to a new directory.
+
+On first launch with an existing Electron profile, inlark imports accounts, settings and drafts into `native-v1` and preserves the source profile. Previously synced IMAP drafts are recovered as local copies. Their originals stay on the server. A password-protected vault can be unlocked with its existing password. To recover passwords saved with Electron’s OS credential store, Nix users can launch `nix run .#inlark-native-migration` once. Other platforms can use a trusted standalone Electron executable for the migration. Accounts with unavailable credentials can be reconnected individually. [Credential migration and native packaging](scripts/native/README.md)
+
+The desktop binary and screens live in `apps/native`. The mail crates under `crates` run independently of GPUI. Use `node scripts/stalwart-test.mjs --native` with Podman or Docker to exercise JMAP, IMAP/SMTP and profile migration against a disposable server. The published Electron releases and the React browser demo have their own build paths.
+
+### Electron and browser demo
+
 You'll need Node 24 and pnpm 12.3.4.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev          # the desktop app
+pnpm dev:electron # the Electron desktop app
 pnpm dev:web      # browser preview with sample mail, no real accounts
 ```
 
-Add `?stress=1` to the browser preview's URL for five synthetic 50,000-message inboxes, or `?welcome` to start with nothing connected, the way a first launch does. Run `pnpm dev -- --demo` for a sample workspace in the desktop app. On NixOS, run `nix develop path:.` first. The shell provides a compatible Electron.
+Add `?stress=1` to the browser preview's URL for five synthetic 50,000-message inboxes, or `?welcome` to start with nothing connected, the way a first launch does. Run `pnpm dev:electron -- --demo` for a sample workspace in the Electron app. On NixOS, run `nix develop path:.` first. The shell provides a compatible Electron.
 
 The desktop UI uses Tailwind CSS v4 through the Vite plugin, with its CSS-first theme in `packages/ui/src/styles.css`. Put styling directly in React `className` props, using `cn` for conditional utilities and component variants. Keep utility names complete so Tailwind can detect them. Reserve regular CSS for global defaults, theme variables, keyframes, and editor-generated HTML; use inline styles for runtime values such as account colors and measured sizes. Colors follow the app's appearance setting, and spacing uses a fixed 4px unit to preserve the desktop's 14px typography.
 
@@ -188,6 +211,8 @@ Normal app data lives in Electron's `userData` directory, usually `~/.config/Inl
 
 | Location                    | What lives there                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `apps/native`               | Rust desktop binary and GPUI mailbox, reader, composer and settings                                  |
+| `crates`                    | Rust mail service, providers, HTML renderer, account migration, encryption and desktop integration   |
 | `apps/desktop/src/main`     | Network access, credentials, drafts and the send journal, discovery, IMAP indexing, native lifecycle |
 | `apps/desktop/src/preload`  | The small, validated bridge between the app and the system                                           |
 | `apps/desktop/src/renderer` | The React app: lists, reader, composer, preferences                                                  |

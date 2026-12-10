@@ -1,0 +1,30 @@
+[package]
+name = "inlark-core"
+version = "0.3.0"
+license = "AGPL-3.0-only"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+inlark-assets = { path = "../assets" }
+inlark-imap = { path = "../imap" }
+inlark-jmap = { path = "../jmap" }
+inlark-microsoft = { path = "../microsoft" }
+inlark-security = { path = "../security" }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+parking_lot = "0.12"
+regex = "1"
+scraper = "0.26"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io"] }

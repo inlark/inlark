@@ -140,7 +140,11 @@ try {
     } catch {}
     await new Promise((r) => setTimeout(r, 500))
   }
-  const tests = spawnSync('pnpm', ['test:integration'], {
+  const native = process.argv.includes('--native')
+  const args = native
+    ? [fileURLToPath(new URL('./native/test-mail.mjs', import.meta.url))]
+    : ['test:integration']
+  const tests = spawnSync(native ? process.execPath : 'pnpm', args, {
     stdio: 'inherit',
     env: {
       ...process.env,
@@ -156,7 +160,8 @@ try {
       STALWART_TEST_CA: tls + 'ca.crt',
     },
   })
-  process.exitCode = tests.status || 0
+  if (tests.error) throw tests.error
+  process.exitCode = tests.status ?? 1
 } finally {
   // This exact container and its anonymous volumes belong only to this invocation.
   spawnSync(runtime, ['rm', '-f', '-v', name], { stdio: 'ignore' })

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=inlark
+GenericName=Email client
+Comment=A considered home for your email
+Exec=inlark %u
+Icon=inlark
+Terminal=false
+Categories=Network;Email;
+Keywords=mail;email;IMAP;JMAP;
+MimeType=x-scheme-handler/mailto;
+StartupWMClass=inlark
+StartupNotify=true

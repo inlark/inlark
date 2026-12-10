@@ -1,0 +1,17 @@
+[workspace]
+members = ["apps/native", "crates/*"]
+default-members = ["apps/native"]
+exclude = ["vendor", "crates/mail-render/vendor"]
+resolver = "3"
+
+# GPUI's async-tar fork still uses xattr 0.2.3. On Linux and Android,
+# libc now exposes the missing-attribute error under its native name ENODATA.
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
+# The combined renderer and UI dependency graph supplies multiple conversions
+# to fmt::Error. Give the Stylo derive's successful write an explicit type.
+stylo_derive = { path = "crates/mail-render/vendor/stylo_derive" }
+
+[profile.dev]
+debug = 0
+

@@ -1,0 +1,29 @@
+[package]
+name = "inlark"
+version = "0.3.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "inlark"
+path = "src/main.rs"
+
+[dependencies]
+gpui = "=0.2.2"
+gpui-component = "=0.5.1"
+gpui-component-assets = "=0.5.1"
+inlark-core = { path = "../../crates/mail-core" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+chrono = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+inlark-mail-render = { path = "../../crates/mail-render" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+mime_guess = "2"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+scraper = "0.26"
+inlark-desktop-host = { path = "../../crates/desktop-host" }
+tempfile = "3"

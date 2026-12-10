@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = ["blitz-dom", "blitz-html", "blitz-paint", "blitz-traits", "stylo_taffy", "parley_web", "debug_timer", "parley"]
+
+[workspace.package]
+version = "0.3.0-beta.7"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dioxuslabs/blitz"
+categories = ["gui"]
+edition = "2024"
+rust-version = "1.96.0"
+
+[workspace.dependencies]
+accesskit = "0.25"
+anyrender = "0.16.0"
+anyrender_svg = { version = "0.17.0", default-features = false }
+app_units = "0.7.5"
+atomic_refcell = "0.1.13"
+bitflags = "2.8.0"
+blitz-dom = { version = "=0.3.0-beta.7", path = "blitz-dom", default-features = false }
+blitz-traits = { version = "=0.3.0-beta.7", path = "blitz-traits", default-features = false }
+bytemuck = "1"
+bytes = "1.7.1"
+color = "0.3"
+cssparser = { version = "0.38.0" }
+cursor-icon = "1"
+debug_timer = { version = "0.1.2", path = "debug_timer" }
+euclid = "0.22"
+html-escape = "0.2.13"
+html5ever = "0.40.1"
+http = "1.1.0"
+icu_casemap = { version = "2.3", default-features = false, features = ["compiled_data"] }
+icu_locale_core = { version = "2.3", default-features = false }
+icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"] }
+icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
+image = { version = "0.25.6", default-features = false }
+keyboard-types = "0.8"
+kurbo = "0.13.1"
+linebender_resource_handle = "0.1"
+markup5ever = "0.40.0"
+parlance = { version = "0.1.2", default-features = false, features = ["std"] }
+parley = { version = "0.14", default-features = false, features = ["std"], path = "parley" }
+parley_web = { version = "0.1.0", path = "parley_web", default-features = false }
+peniko = "0.6.0"
+percent-encoding = "2.3.1"
+png = "0.18"
+rayon = "1"
+selectors = { version = "0.43.0", package = "selectors" }
+serde = "1"
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+slotmap = "1.0.7"
+smallvec = "1"
+smol_str = "0.3"
+style = { version = "0.25.0", package = "stylo" }
+style_atoms = { version = "0.25.0", package = "stylo_atoms" }
+style_config = { version = "0.25.0", package = "stylo_static_prefs" }
+style_dom = { version = "0.25.0", package = "stylo_dom" }
+style_traits = { version = "0.25.0", package = "stylo_traits" }
+stylo_taffy = { version = "=0.3.0-beta.7", path = "stylo_taffy", default-features = false }
+svgtypes = "0.16.2"
+taffy = { version = "0.16.1", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "calc", "detailed_layout_info"] }
+thin-vec = "0.2"
+thread_local = "1"
+tracing = "0.1.40"
+url = "2.5.0"
+usvg = { version = "0.51.0", default-features = false, features = ["text", "svgz"] }
+writeable = { version = "0.6", default-features = false }
+wuff = "0.2"
+xml5ever = "0.40.0"

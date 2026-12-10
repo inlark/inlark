@@ -1,0 +1,27 @@
+# Native mail command boundary
+
+MailService::open(profile) uses a native-v1 subdirectory inside profile. The public call accepts DesktopMailAPI method names and positional JSON arrays matching packages/core/src/model.ts.
+
+## Provider calls
+
+inlark-jmap and inlark-imap export async call(account, credentials, method, params). All four arguments are borrowed. account is the TS Account with additional config (TS ConnectionConfig), folders (saved FolderMappings), and profileDirectory (absolute native profile path). For testConnection and connect the provisional account includes a stable connectionId and id, protocol, name, senderName, and email. connect returns Account[] with stable per-connection IDs and remoteId. credentials is an object containing password and optional outgoingPassword, or the provider's Microsoft credential fields. Never include credentials in a result or error.
+
+Methods use positional arrays excluding account, with the names and result types of MailProvider in packages/core/src/model.ts. testConnection takes [] and returns ConnectionTest. connect takes []. query takes [MailQuery, position, limit] and returns ProviderPage. conversation takes [threadId]. messages takes [ids, bodies]. conversationMetadata takes [threadIds]. getStateToken takes []. update takes [changes, destroy, expectedStateOrNull]. folder takes [operation, idOrNull, nameOrNull, parentIdOrNull]. folderMappings and setFolderMappings take [] and [mappings]. Binary values (upload, download, rawMessage, MIME) are standard base64 strings. prepareSubmission and createDraft take [draft, messageId, mimeOrNull]. Each staged attachment on the provider-facing draft additionally has data (base64) when no account-scoped blob is available. submit takes [outgoing, identityId]. Prefix a definite pre-delivery refusal with "submissionRejected:"; all other errors after submit begins are treated as uncertain. submissionExists and fileSentCopy take [outgoing]. No provider method may send during preparation. The assets crate owns discovery and the Microsoft crate owns enrollment and token rotation. Microsoft mail tokens are bound to approved Microsoft hosts. An IMAP continuation may carry {position,receivedAt,threadId}. The result may include indexing keyed by account for the selected query.
+
+## Security calls
+
+Public encryption method names and positional parameters match DesktopMailAPI. The core validates account and identity and supplies the resolved Identity as a final positional argument to setupEncryption, transferEncryption, setEncryptionPreference, and encryptionReadiness. Internal readMessage takes [accountId, message, rawBase64] and returns Message for display only. composeMessage takes [draft, identity, messageId, stagedAttachmentsWithData, serverDraft] and returns protected MIME as base64. sealDraft takes [draft] and returns an opaque encrypted JSON value. openDraft takes [sealed] and returns Draft. sealAttachment/openAttachment take [base64] / [sealed] and return sealed JSON / base64. Decrypted content stays out of persistent caches. Unknown methods fail closed.
+
+## Host commands
+
+Host supplies chosen files to stageAttachments as [protectedDraft, [{name,type,data}]] with base64 data. attachment returns base64 to the host for saving after a native choice. The host can poll drainEvents [] for AppEvent[] and call refresh [] to refresh accounts. A process restart cancels held sends and marks interrupted submissions uncertain.
+
+## Native profile records
+
+The legacy entry point is legacy::import(core, root) at first open, before journal recovery. Its summary appears as bootstrap.legacyImport. Store rows use kind, owner, id, and JSON data. Account rows have accountId as both owner and id. Connection and settings rows have empty owner. Draft rows are kind draft, owner accountId, id draftId, value Desktop Draft or a content-free stub with sealed vault envelope. Attachment rows are kind stage, owner accountId (or empty until bound), id staged UUID, value {id,name,type,size,data} with base64 bytes or sealed in place of data. Accounts reference a connectionId. Connections have connectionId, name, config, remember, folders, optional credentialId and optional microsoft, personal and msEmail fields. credentialId is a fresh UUID OS-keyring slot in service inlark.native.mail. The secret is a JSON object with password and optional outgoingPassword or refreshToken. settings are stored as kind meta, owner empty, id settings.
+
+Outbox rows use kind journal, owner accountId, id draftId. Values include draftId, accountId, at, subject and state using the legacy journal state names. outgoing is the prepared provider OutgoingMessage including base64 MIME when available. sentCopy is the filing state. A legacy submission with missing proof remains uncertain and cannot be submitted again under the same draft ID. Public notice metadata can use an empty subject for encrypted mail.
+
+The settings defaults match the released client, including autoCopyAuth enabled on first use. The arrival monitor checks the effective preference before copying a fresh value.
+
+Prepared outgoing MIME and envelopes use separate account-owned outgoing rows, indexed by draft ID. Readers can list delivery notices without loading MIME data. Encrypted messages keep this recovery record sealed. Successful filing and dismissal remove it. Native connection bindings preserve an imported account ID across reauthentication to its verified mailbox. A different incoming mailbox receives a distinct local account ID.

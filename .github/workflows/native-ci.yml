@@ -1,0 +1,57 @@
+name: Native build checks
+
+on:
+  pull_request:
+    paths:
+      - 'Cargo.*'
+      - 'rust-toolchain*'
+      - '.cargo/**'
+      - 'apps/native/**'
+      - 'apps/desktop/resources/**'
+      - 'crates/**'
+      - 'vendor/**'
+      - 'scripts/native/**'
+      - 'scripts/stalwart-test.mjs'
+      - 'tests/fixtures/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/native-package.nix'
+      - '.github/workflows/native-*.yml'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/native-package.yml
+    with:
+      package: false
+
+  linux-tests:
+    name: Linux workspace tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install Linux build dependencies
+        run: bash scripts/native/install-linux-ci-deps.sh
+      - name: Test the Rust workspace
+        run: cargo test --locked --workspace
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Test with disposable Stalwart
+        timeout-minutes: 15
+        env:
+          CONTAINER_RUNTIME: docker
+        run: node scripts/stalwart-test.mjs --native

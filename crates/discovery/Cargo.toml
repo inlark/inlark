@@ -1,0 +1,18 @@
+[package]
+name = "inlark-discovery"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+hickory-resolver = "0.25"
+quick-xml = "0.41"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "time"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "test-util"] }

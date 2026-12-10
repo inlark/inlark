@@ -1,0 +1,26 @@
+[package]
+name = "inlark-mail-render"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.96"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+anyrender = "=0.16.0"
+anyrender_vello_cpu = "=0.20.0"
+base64 = "0.22"
+blitz-dom = { path = "vendor/blitz-dom", default-features = false, features = ["system-fonts", "floats", "text-transform-icu"] }
+blitz-html = { path = "vendor/blitz-html" }
+blitz-paint = { path = "vendor/blitz-paint", default-features = false }
+blitz-traits = { path = "vendor/blitz-traits" }
+html5ever = "=0.40.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+peniko = "0.6"
+style = { package = "stylo", version = "=0.25.0" }
+url = "2"
+
+# GPUI dynamically loads the same Fontconfig bindings on Linux. Both
+# libraries must select the matching ABI when Cargo unifies their features.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "=0.14.0", default-features = false, features = ["fontconfig-dlopen"] }
