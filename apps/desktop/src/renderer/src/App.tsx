@@ -285,6 +285,9 @@ export function App() {
   const pendingMailto = useRef<string | undefined>(undefined)
   const notify = (text: string, tone?: 'error' | 'info') => toasts.show({ text, tone })
   const fail = (error: unknown) => notify(friendlyError(error), 'error')
+  const heldSends = useHeldSends({ onReopen: setComposer })
+  const shortcuts = useShortcuts()
+  const keys = useShortcutText()
   const [checking, setChecking] = useState(false)
   const checkMail = async () => {
     if (checking) return
@@ -299,9 +302,6 @@ export function App() {
       void refresh()
     }
   }
-  const heldSends = useHeldSends({ onReopen: setComposer })
-  const shortcuts = useShortcuts()
-  const keys = useShortcutText()
   const explain = ({ account, reason }: { account: { name: string }; reason: string }) =>
     notify((accounts.length > 1 ? account.name + ' · ' : '') + reason, 'info')
   const account = accounts.find((a) => a.id === route.account),
