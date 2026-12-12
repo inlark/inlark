@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
   Notification: { isSupported: () => false },
 }))
 import { MailService } from '../apps/desktop/src/main/service'
+import { createQuitHandler } from '../apps/desktop/src/main/quit'
 import { JsonStore, encryptSecret } from '../apps/desktop/src/main/storage'
 import { JmapProvider, JmapError, draftFingerprint } from '../packages/jmap/src'
 import {
@@ -539,6 +540,18 @@ describe('undo send', () => {
     service = new MailService(new JsonStore(directory), () => {})
     await service.init()
   }
+  const pauseSubmission = () => {
+    let finish!: () => void
+    const paused = new Promise<void>((resolve) => (finish = resolve))
+    const started = new Promise<void>((resolve) => {
+      submit.mockImplementationOnce(async () => {
+        resolve()
+        await paused
+        return { accepted: ['recipient@example.com'], rejected: [] }
+      })
+    })
+    return { started, finish }
+  }
 
   it('waits out the undo window, then sends the message once', async () => {
     const held = await service.holdSend(draft)
@@ -611,12 +624,87 @@ describe('undo send', () => {
     expect((await service.drafts())[0]).toMatchObject({ text: 'Hello', status: 'error' })
   })
 
-  it('sends held messages when quitting', async () => {
+  it.each(['held', 'saving the hold', 'undo expired', 'Send now', 'immediate'])(
+    'waits for one delivery on quit (%s)',
+    async (path) => {
+      const { started, finish } = pauseSubmission()
+      if (path === 'immediate') void service.send(draft)
+      else if (path === 'saving the hold') void service.holdSend(draft)
+      else {
+        await service.holdSend(draft)
+        if (path === 'undo expired') await vi.advanceTimersByTimeAsync(5000)
+        if (path === 'Send now') void service.sendNow(draft.id)
+      }
+      if (path === 'undo expired' || path === 'Send now') await started
+      expect(service.hasPendingSends()).toBe(true)
+      const done = vi.fn()
+      const flushing = service.flushSends().then(done)
+      await started
+      expect(await service.heldSends()).toEqual([])
+      await vi.advanceTimersByTimeAsync(9999)
+      expect(done).not.toHaveBeenCalled()
+      finish()
+      await flushing
+      expect(service.hasPendingSends()).toBe(false)
+      expect(await store.read('submissions', [])).toMatchObject([{ state: 'sent' }])
+      expect(await store.read('drafts', [])).toMatchObject([{ status: 'sent' }])
+      expect(submit).toHaveBeenCalledTimes(1)
+      if (path !== 'immediate')
+        expect(events.filter((e) => e.type === 'sendFinished')).toHaveLength(1)
+    },
+  )
+
+  it('flushes holds alongside active sends and keeps waiting if one rejects', async () => {
+    await service.holdSend({ ...draft, id: '00b42cc3-c014-4164-af91-daa2dc551d9d' })
+    const { started, finish } = pauseSubmission()
+    const sending = service.send(draft)
+    await started
+    const failure = service.send({
+      ...draft,
+      id: '629825a2-d1ac-4abc-86b4-7e2acf47c9a8',
+      serverId: 'changed',
+    })
+    const done = vi.fn()
+    const flushing = service.flushSends().then(done)
+    await expect(failure).rejects.toThrow('another client')
+    expect((await finished()).result?.status).toBe('sent')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(done).not.toHaveBeenCalled()
+    finish()
+    await flushing
+    expect((await sending).status).toBe('sent')
+    expect(service.hasPendingSends()).toBe(false)
+    expect(submit).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares one deadline across repeated quits and recovers a timeout without resending', async () => {
+    const { started } = pauseSubmission()
     await service.holdSend(draft)
-    expect(service.hasHeldSends()).toBe(true)
-    await service.flushHeldSends()
+    const hide = vi.fn()
+    const quit = vi.fn()
+    const dispose = vi.spyOn(service, 'dispose')
+    const beforeQuit = createQuitHandler(hide, quit)
+    const event = { preventDefault: vi.fn() }
+    beforeQuit(event, service)
+    await started
+    await vi.advanceTimersByTimeAsync(9999)
+    beforeQuit(event, service)
+    expect(event.preventDefault).toHaveBeenCalledTimes(2)
+    expect(hide).toHaveBeenCalledTimes(1)
+    expect(dispose).not.toHaveBeenCalled()
+    expect(quit).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(quit).toHaveBeenCalledTimes(1)
+    // The final app.quit() re-enters before-quit with the submission still outstanding.
+    beforeQuit(event, service)
+    expect(event.preventDefault).toHaveBeenCalledTimes(2)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(await store.read('submissions', [])).toMatchObject([{ state: 'submitting' }])
+    await restart()
+    expect(await service.submissions()).toMatchObject([{ draftId: draft.id, state: 'uncertain' }])
+    expect(await service.drafts()).toMatchObject([{ text: 'Hello', status: 'uncertain' }])
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(submit).toHaveBeenCalledTimes(1)
-    expect(service.hasHeldSends()).toBe(false)
   })
 
   it('reports a message interrupted during its window as not sent, and sends nothing', async () => {

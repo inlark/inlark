@@ -264,6 +264,9 @@ export class MailService {
   private busyDrafts = new Set<string>()
   /** Timers of messages waiting out their undo window. Only these can still be undone. */
   private holds = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Includes saving a new hold and recording the outcome after submission. */
+  private activeSends = new Set<Promise<unknown>>()
+  private quitting = false
   /** The status each held draft had, restored if its send is undone. */
   private heldStatus = new Map<string, Draft['status']>()
   private refreshing = new Set<string>()
@@ -1901,9 +1904,16 @@ export class MailService {
       sentCopy: pending ? 'pending' : 'filed',
     }
   }
-  send = (input: Draft): Promise<SendResult> => this.deliver(input)
+  private trackSend<T>(operation: Promise<T>): Promise<T> {
+    this.activeSends.add(operation)
+    const finished = () => this.activeSends.delete(operation)
+    void operation.then(finished, finished)
+    return operation
+  }
+  send = (input: Draft) => this.trackSend(this.deliver(input))
   /** Sends a draft once. `held` continues a send whose undo window has just ended. */
   private async deliver(input: Draft, held = false): Promise<SendResult> {
+    if (this.quitting && !held) throw new Error('inlark is quitting.')
     if (this.protectionTransition) throw new Error('The vault is locking.')
     let draft = sendDraftSchema.parse(input)
     if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
@@ -1977,6 +1987,7 @@ export class MailService {
       await this.persistJournal()
       this.localDrafts.set(draft.id, { ...uploaded, status: 'sending' })
       await this.persistDrafts()
+      if (this.disposed) throw new Error('inlark closed before this message was sent.')
       attempted = true
       const outcome = await this.guard(account.id, (p, a) =>
         p.submit(a, outgoing, draft.identityId),
@@ -2055,7 +2066,9 @@ export class MailService {
    * Holds a message for the undo window. Nothing is uploaded or prepared until the window ends,
    * so undoing leaves nothing to clean up on the server.
    */
-  holdSend = async (input: Draft): Promise<HeldSend> => {
+  holdSend = (input: Draft) => this.trackSend(this.hold(input))
+  private async hold(input: Draft): Promise<HeldSend> {
+    if (this.quitting) throw new Error('inlark is quitting.')
     if (this.protectionTransition) throw new Error('The vault is locking.')
     let draft = sendDraftSchema.parse(input)
     if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
@@ -2101,13 +2114,17 @@ export class MailService {
       this.localDrafts.set(draft.id, draft)
       throw error
     }
+    if (this.disposed) throw new Error('inlark closed before this message was sent.')
     this.holds.set(
       draft.id,
-      setTimeout(() => void this.release(draft.id), seconds * 1000),
+      setTimeout(() => void this.sendNow(draft.id), seconds * 1000),
     )
     this.emitHeld()
     this.changed(draft.accountId)
-    return this.heldList().find((h) => h.draftId === draft.id)!
+    const held = this.heldList().find((h) => h.draftId === draft.id)!
+    // Quit may have started while this hold was being saved. Its timer missed the flush.
+    if (this.quitting) await this.release(draft.id)
+    return held
   }
   /** Ends a message's undo window and sends it. Reports the outcome as an event. */
   private async release(id: string): Promise<void> {
@@ -2170,18 +2187,18 @@ export class MailService {
     return draft
   }
   /** Sends a held message without waiting for the rest of its undo window. */
-  sendNow = (id: string) => this.release(id)
-  hasHeldSends = () => this.holds.size > 0
+  sendNow = (id: string) => this.trackSend(this.release(id))
+  hasPendingSends = () => this.holds.size > 0 || this.activeSends.size > 0
   /**
-   * Sends every held message now, for quitting: the user meant to send them. Waits at most
-   * `timeout`; a send still in flight by then is recovered as unconfirmed on the next start.
+   * Release holds and give all sends one shared deadline. On timeout, leave the durable
+   * journal alone so startup can distinguish unsent from unconfirmed messages.
    */
-  async flushHeldSends(timeout = 10_000) {
-    const sends = [...this.holds.keys()].map((id) => this.release(id))
-    if (!sends.length) return
+  async flushSends(timeout = 10_000) {
+    this.quitting = true
+    for (const id of this.holds.keys()) void this.sendNow(id)
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
-      Promise.allSettled(sends),
+      Promise.allSettled(this.activeSends),
       new Promise((resolve) => (timer = setTimeout(resolve, timeout))),
     ])
     clearTimeout(timer)
