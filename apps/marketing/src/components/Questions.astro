@@ -1,0 +1,156 @@
+---
+import { Plus } from '@inlark/ui/icons'
+import { links } from '../data/links'
+---
+
+<section class="section wrap" id="faq" aria-labelledby="faq-title">
+  <div class="questions">
+    <h2 id="faq-title">Good to know.</h2>
+    <div class="answers">
+      <details>
+        <summary>
+          Is inlark free? <Plus size={19} />
+        </summary>
+        <p>
+          Yes. There’s no subscription or paid tier. The app is open source under the
+          <a href={links.license}>AGPL-3.0 license</a>. If you’d like to help support development,
+          you can <a href={links.support}>buy me a coffee</a>.
+        </p>
+      </details>
+      <details id="setup">
+        <summary>
+          Can I try inlark alongside my current email app? <Plus size={19} />
+        </summary>
+        <p>
+          Yes. Your mail stays with your provider, so you can keep using your current app or
+          webmail. Changes you make in inlark, like archiving or deleting mail, sync back to the
+          same mailbox.
+        </p>
+      </details>
+      <details>
+        <summary>
+          Can I connect my own mail server? <Plus size={19} />
+        </summary>
+        <p>
+          Yes. inlark supports JMAP and IMAP with SMTP. Enter your email address to look up your
+          server settings, review them, or fill them in by hand.
+        </p>
+      </details>
+      <details>
+        <summary>
+          What about Gmail and Outlook? <Plus size={19} />
+        </summary>
+        <p>
+          Gmail and Google Workspace use an app password. For Outlook.com, Hotmail, and Microsoft
+          365, sign in through Microsoft in your browser. Work or school accounts may need
+          <a href="/microsoft">administrator approval</a>.
+        </p>
+      </details>
+      <details>
+        <summary>
+          Where are my passwords stored? <Plus size={19} />
+        </summary>
+        <p>
+          If you ask inlark to remember a password, it saves it on your computer and uses your
+          operating system to encrypt it. If that protection isn’t available, you can sign in just
+          for the session or save the password in an unencrypted file that only your user account
+          can read.
+        </p>
+      </details>
+      <details id="reliability">
+        <summary>
+          What if I lose my connection while writing or sending? <Plus size={19} />
+        </summary>
+        <p>
+          inlark saves drafts on your device as you type. If the connection drops before your server
+          confirms a send, inlark marks it as unconfirmed so you can check your Sent folder before
+          deciding whether to send it again.
+        </p>
+      </details>
+      <details>
+        <summary>
+          What does early preview mean? <Plus size={19} />
+        </summary>
+        <p>
+          You can read, search, organize, and send mail today. The app is still young, so keep your
+          webmail handy. You can <a href={links.issues}>report a problem on GitHub</a>
+          or check the <a href={links.releases}>latest release notes</a>.
+        </p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<style>
+  #faq {
+    scroll-margin-top: 2rem;
+  }
+  .questions {
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+  h2 {
+    text-align: center;
+    margin-bottom: clamp(2rem, 4vw, 3.25rem);
+  }
+  .answers {
+    border-top: 1px solid var(--color-line-strong);
+  }
+  details {
+    border-bottom: 1px solid var(--color-line-strong);
+  }
+  summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.5rem;
+    padding-block: 1.4rem;
+    font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+    font-weight: 560;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary :global(svg) {
+    flex-shrink: 0;
+    transition: transform 0.2s;
+  }
+  details[open] summary :global(svg) {
+    transform: rotate(45deg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: clip;
+      transition:
+        height 0.25s ease,
+        content-visibility 0.25s allow-discrete;
+    }
+    details[open]::details-content {
+      height: auto;
+    }
+  }
+  p {
+    color: var(--color-ink-2);
+    line-height: 1.6;
+    padding: 0 2.5rem 1.5rem 0;
+    text-wrap: pretty;
+  }
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  summary:hover,
+  a:hover {
+    color: var(--color-lavender);
+  }
+  @media (max-width: 49rem) {
+    p {
+      padding-right: 1rem;
+    }
+  }
+</style>

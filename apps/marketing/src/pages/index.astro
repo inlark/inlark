@@ -1,27 +1,31 @@
 ---
 import Layout from '../layouts/Layout.astro'
-import Nav from '../components/Nav.astro'
 import Hero from '../components/Hero.astro'
 import Keyboard from '../components/Keyboard.astro'
-import Features from '../components/Features.astro'
-import Reliability from '../components/Reliability.astro'
 import Setup from '../components/Setup.astro'
+import Accounts from '../components/Accounts.astro'
+import Search from '../components/Search.astro'
+import Reading from '../components/Reading.astro'
 import Privacy from '../components/Privacy.astro'
+import Questions from '../components/Questions.astro'
 import Closing from '../components/Closing.astro'
+import Postcard from '../components/Postcard.astro'
 ---
 
 <Layout
   title="inlark — beautiful email for your desktop"
   description="A fast, keyboard-first email client for Linux, Windows, and macOS. Your JMAP and IMAP accounts in one inbox, with no hosted service or telemetry."
 >
-  <Nav />
   <main>
     <Hero />
-    <Keyboard />
-    <Features />
-    <Reliability />
     <Setup />
+    <Accounts />
+    <Keyboard />
+    <Search />
+    <Reading />
     <Privacy />
+    <Questions />
   </main>
   <Closing />
+  <Postcard />
 </Layout>

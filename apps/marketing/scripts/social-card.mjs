@@ -14,6 +14,7 @@ const types = {
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
   '.woff2': 'font/woff2',
 }
 
@@ -38,7 +39,6 @@ try {
     '--user-data-dir=' + profile,
     '--hide-scrollbars',
     '--force-device-scale-factor=1',
-    '--force-prefers-color-scheme=dark',
     '--window-size=1200,630',
     '--virtual-time-budget=4000',
     '--screenshot=' + join(root, 'public/social-card.png'),

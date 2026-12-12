@@ -1,0 +1,162 @@
+---
+import { Moon, Sun } from '@inlark/ui/icons'
+import ReaderWindow from './ReaderWindow.astro'
+---
+
+<section class="wrap section showcase reveal" aria-labelledby="reading-title">
+  <div>
+    <h2 id="reading-title">From dawn to dusk.</h2>
+    <p class="intro">
+      Open a thread and the list steps aside. Read in light or dark mode, or let inlark follow your
+      desktop as the day goes on.
+    </p>
+    <div class="hint">
+      <Moon size={16} />
+      <span></span>
+      <Sun size={16} />
+      Drag to compare
+    </div>
+  </div>
+  <div class="compare frame" data-compare>
+    <div class="compare-pane @container">
+      <ReaderWindow theme="dark" />
+    </div>
+    <div class="compare-pane compare-light @container">
+      <ReaderWindow theme="light" />
+    </div>
+    <svg class="compare-edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="52" y1="0" x2="48" y2="100" vector-effect="non-scaling-stroke"></line>
+    </svg>
+    <button
+      type="button"
+      class="compare-handle"
+      data-compare-handle
+      role="slider"
+      aria-label="Compare the dark and light themes"
+      aria-orientation="horizontal"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="50"
+      aria-valuetext="Half dark, half light"
+    >
+      <Moon size={13} />
+      <Sun size={13} />
+    </button>
+  </div>
+</section>
+<script>
+  // The theme comparison: the divide follows the pointer, a drag on touch screens, or the arrow keys.
+  const compare = document.querySelector<HTMLElement>('[data-compare]')
+  const handle = compare?.querySelector<HTMLElement>('[data-compare-handle]')
+  if (compare && handle) {
+    let position = 50
+    const set = (value: number) => {
+      position = Math.max(0, Math.min(100, value))
+      compare.classList.add('is-touched')
+      // The divide stops just short of each edge, so the handle never leaves the window.
+      compare.style.setProperty('--x', Math.max(3, Math.min(97, position)) + '%')
+      const light = Math.round(100 - position)
+      handle.setAttribute('aria-valuenow', String(Math.round(position)))
+      handle.setAttribute('aria-valuetext', `${100 - light}% dark, ${light}% light`)
+    }
+    const follow = (event: PointerEvent) => {
+      const box = compare.getBoundingClientRect()
+      set(((event.clientX - box.left) / box.width) * 100)
+    }
+    compare.addEventListener('pointerdown', follow)
+    compare.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'mouse' || event.buttons) follow(event)
+    })
+    handle.addEventListener('keydown', (event) => {
+      const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key]
+      if (step) set(position + step)
+      else if (event.key === 'Home') set(0)
+      else if (event.key === 'End') set(100)
+      else return
+      event.preventDefault()
+    })
+  }
+</script>
+
+<style>
+  .hint {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-top: 2rem;
+    font-size: 0.925rem;
+    font-weight: 510;
+    color: var(--color-ink-3);
+  }
+  .hint span {
+    width: 2rem;
+    height: 1px;
+    background: var(--color-line-strong);
+  }
+  @media (max-width: 55rem) {
+    .hint {
+      margin-top: 1.25rem;
+    }
+  }
+  /* Theme comparison */
+  .compare {
+    --x: 50%;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    touch-action: pan-y;
+    cursor: ew-resize;
+    user-select: none;
+  }
+  .compare-pane {
+    grid-area: 1 / 1;
+    border-radius: 15px;
+    overflow: hidden;
+  }
+  .compare-pane :global(.app) {
+    height: 100%;
+  }
+  .compare-light {
+    clip-path: polygon(calc(var(--x) + 2%) 0, 100% 0, 100% 100%, calc(var(--x) - 2%) 100%);
+  }
+  .compare-edge {
+    position: absolute;
+    inset: 1px;
+    left: calc(var(--x) - 50%);
+    width: 100%;
+    height: calc(100% - 2px);
+    pointer-events: none;
+    overflow: visible;
+  }
+  .compare-edge line {
+    stroke: rgb(255 255 255 / 0.5);
+    stroke-width: 1;
+  }
+  .compare-handle {
+    position: absolute;
+    left: clamp(2rem, var(--x), 100% - 2rem);
+    top: 50%;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: 2rem;
+    padding: 0 0.6rem;
+    translate: -50% -50%;
+    border-radius: 999px;
+    color: #17171a;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px rgb(20 20 30 / 0.12),
+      0 8px 24px -6px rgb(0 0 0 / 0.5);
+    cursor: ew-resize;
+  }
+  /* On first sight the divide sweeps in from the right, which shows it can move. */
+  :global(.is-visible) .compare:not(.is-touched) {
+    animation: compare-sweep 1.8s var(--ease-out-expo) 0.3s backwards;
+  }
+  @keyframes compare-sweep {
+    from {
+      --x: 88%;
+    }
+  }
+</style>

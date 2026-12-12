@@ -1,18 +1,132 @@
 ---
+import { Download } from '@inlark/ui/icons'
+import { links } from '../data/links'
+import DownloadLabel from './DownloadLabel.astro'
 import { KeyboardDemo } from './KeyboardDemo'
 ---
 
-<section id="keyboard" class="wrap mt-28 sm:mt-44">
-  <header class="reveal border-t border-line pt-12 sm:pt-16">
-    <h2 class="statement">
-      Your hands never leave the keys.{' '}
-      <span>Each everyday action is a single keystroke, from triage to reply.</span>
-    </h2>
-    <p class="copy mt-6 max-w-md">
-      This inbox is live. Try it with your keyboard, or click the keys.
-    </p>
-  </header>
-  <div class="reveal mt-12 sm:mt-16" style="--delay:.08s">
-    <KeyboardDemo client:visible />
+<section id="keyboard" class="section">
+  <div class="wrap">
+    <header class="reveal">
+      <h2>Fly through your inbox.</h2>
+      <p class="intro">
+        Try it here. Press <kbd class="kbd">J</kbd> to move down, <kbd class="kbd">E</kbd> to
+        archive, or <kbd class="kbd">Z</kbd> to undo. You can click the keys, too.
+      </p>
+    </header>
+    <div class="reveal mt-10 sm:mt-16">
+      <KeyboardDemo client:visible />
+    </div>
+    <div class="download">
+      <a href={links.download} class="action">
+        <Download size={19} strokeWidth={2} />
+        <DownloadLabel />
+      </a>
+      <p>Free to use. No inlark account required.</p>
+    </div>
   </div>
 </section>
+
+<style>
+  section {
+    background: light-dark(#eff0f2, #1e1e20);
+    padding-block: clamp(4rem, 8vw, 8rem);
+  }
+  .download {
+    margin-top: clamp(2.5rem, 5vw, 4rem);
+    text-align: center;
+  }
+  .download p {
+    margin-top: 0.75rem;
+    font-size: 0.95rem;
+    color: var(--color-ink-2);
+  }
+  header {
+    text-align: center;
+  }
+  .intro {
+    margin: 1rem auto 0;
+    text-wrap: balance;
+  }
+  .intro .kbd {
+    margin: 0 0.1em;
+  }
+  section :global(.demo-frame) {
+    height: 24rem;
+  }
+  section :global(.demo-row) {
+    cursor: pointer;
+  }
+  section :global(.demo-row .mail-row) {
+    height: 47px;
+  }
+  section :global(.demo-reader) {
+    overflow-y: auto;
+  }
+  section :global(.reader-tools button) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    height: 2rem;
+    border-radius: 6px;
+  }
+  section :global(.reader-tools button:first-child) {
+    padding-inline: 0.4rem;
+  }
+  section :global(.reader-tools button:enabled:hover) {
+    color: var(--text-strong);
+    background: var(--hover);
+  }
+  section :global(.reader-tools button:disabled) {
+    opacity: 0.35;
+    cursor: default;
+  }
+  section :global(.postcard-reward) {
+    color: var(--accent);
+    font-weight: 550;
+    margin-bottom: 1.125rem;
+  }
+  section :global(.postcard-reward img) {
+    padding: 4px;
+    margin: 0 auto 1rem;
+    background: #fffaf0;
+    box-shadow: 0 6px 16px -3px var(--shadow);
+    transform: rotate(-7deg);
+    transition: transform 0.35s var(--ease-out-expo);
+  }
+  section :global(.postcard-reward:is(:hover, :focus-visible) img) {
+    transform: translateY(-4px) rotate(3deg) scale(1.09);
+  }
+  @container (max-width: 330px) {
+    section :global(.reader-tools .app-kbd) {
+      display: none;
+    }
+  }
+  section :global(.keycap) {
+    color: var(--color-ink-2);
+  }
+  @media (max-width: 36rem) {
+    section :global(.demo-frame) {
+      height: 26.375rem;
+    }
+    section :global(.demo-row .mail-row) {
+      height: 52px;
+    }
+    section :global(.demo-row .meta .account-mark) {
+      display: none;
+    }
+    section :global(.demo-reader) {
+      padding-inline: 1rem;
+    }
+  }
+  @media (max-width: 24rem) {
+    section :global(.keycap),
+    section :global(.keycap kbd) {
+      min-width: 2.85rem;
+    }
+    section :global(.demo-hint) {
+      font-size: 0.64rem;
+    }
+  }
+</style>

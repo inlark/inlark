@@ -100,114 +100,111 @@ export function Mobile() {
     : ''
 
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center px-6 text-center">
-      <LaptopVisual />
-
-      <h1
-        className="display rise mt-12 text-[clamp(2.5rem,11.5vw,3.5rem)]"
-        style={{ '--delay': '.1s' } as CSSProperties}
-      >
-        Made for your <span className="text-ink-3">desktop.</span>
-      </h1>
-      <p className="lede rise mt-5" style={{ '--delay': '.16s' } as CSSProperties}>
-        inlark is a desktop app for Linux, Windows and macOS, and there’s no phone version yet. Send
-        yourself the link and pick it up on your computer.
-      </p>
-
-      <div
-        className="rise mt-9 grid w-full grid-cols-2 gap-2.5"
-        style={{ '--delay': '.22s' } as CSSProperties}
-      >
-        {canShare ? (
-          <button type="button" onClick={share} className="btn btn-primary col-span-2 h-12">
-            <Share size={17} /> Share link
-          </button>
-        ) : (
-          <a
-            href={`mailto:?subject=${encodeURIComponent('Download inlark')}&body=${encodeURIComponent(shareText + '\n' + url)}`}
-            className="btn btn-primary col-span-2 h-12"
-          >
-            <Mail size={17} /> Email me the link
-          </a>
-        )}
-        <button type="button" onClick={openCalendar} className="btn btn-ghost h-12 px-3">
-          <CalendarAdd size={17} /> Remind me
-        </button>
-        <button
-          type="button"
-          onClick={() => copy(url)}
-          className="btn btn-ghost h-12 px-3"
-          aria-label={copied ? 'Link copied' : 'Copy link'}
-        >
-          {copied ? (
-            <>
-              <Check size={17} className="text-leaf" /> Copied
-            </>
-          ) : (
-            <>
-              <Copy size={17} /> Copy link
-            </>
-          )}
-        </button>
+    <>
+      <div className="scenery">
+        <h1 className="rise">Made for your desktop.</h1>
+        <p className="rise">inlark runs on Linux, Windows, and macOS.</p>
       </div>
-      <span className="sr-only" role="status">
-        {copied ? 'Link copied' : ''}
-      </span>
-      <p
-        className="rise mt-4 font-mono text-[0.72rem] tracking-wide text-ink-3"
-        style={{ '--delay': '.28s' } as CSSProperties}
-      >
-        {url.replace(/^https?:\/\//, '') || ' '}
-      </p>
-
-      <dialog
-        ref={sheet}
-        className="sheet"
-        aria-labelledby="reminder-title"
-        onClick={(event) => event.target === sheet.current && closeCalendar()}
-      >
-        <div className="p-2">
-          <div className="flex items-start gap-3 px-3 pt-3 pb-4 text-left">
-            <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[10px] bg-lavender/12 text-lavender">
-              <Calendar size={18} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p id="reminder-title" className="font-medium text-ink">
-                Add a reminder
-              </p>
-              <p className="mt-0.5 text-sm text-ink-3">Tomorrow at {time} · 15 minutes</p>
-            </div>
-            <button
-              type="button"
-              onClick={closeCalendar}
-              className="-mt-1 -mr-1 grid size-9 place-items-center rounded-lg text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
-              aria-label="Close"
-            >
-              <X size={17} />
+      <div className="handoff mx-auto flex max-w-md flex-col items-center px-5 text-center">
+        <LaptopVisual />
+        <p className="rise mt-8 max-w-xs text-[1.125rem] leading-snug text-balance text-ink-2">
+          Send yourself the link and pick it up on your computer.
+        </p>
+        <div
+          className="rise mt-6 grid w-full grid-cols-2 gap-2.5"
+          style={{ '--delay': '.22s' } as CSSProperties}
+        >
+          {canShare ? (
+            <button type="button" onClick={share} className="action col-span-2">
+              <Share size={17} /> Share link
             </button>
-          </div>
-          <ul className="space-y-1">
-            {options.map((option) => (
-              <li key={option.label}>
-                <a
-                  href={option.href}
-                  target={option.external ? '_blank' : undefined}
-                  rel={option.external ? 'noreferrer' : undefined}
-                  onClick={() => window.setTimeout(closeCalendar, 300)}
-                  className="flex items-center gap-3 rounded-xl bg-ink/[0.035] px-4 py-3.5 text-left transition-colors active:bg-ink/[0.07]"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[0.95rem] text-ink">{option.label}</span>
-                    <span className="block text-[0.8rem] text-ink-3">{option.detail}</span>
-                  </span>
-                  <ChevronRight size={16} className="text-ink-3" />
-                </a>
-              </li>
-            ))}
-          </ul>
+          ) : (
+            <a
+              href={`mailto:?subject=${encodeURIComponent('Download inlark')}&body=${encodeURIComponent(shareText + '\n' + url)}`}
+              className="action col-span-2"
+            >
+              <Mail size={17} /> Email me the link
+            </a>
+          )}
+          <button type="button" onClick={openCalendar} className="action secondary">
+            <CalendarAdd size={17} /> Remind me
+          </button>
+          <button
+            type="button"
+            onClick={() => copy(url)}
+            className="action secondary"
+            aria-label={copied ? 'Link copied' : 'Copy link'}
+          >
+            {copied ? (
+              <>
+                <Check size={17} className="text-leaf" /> Copied
+              </>
+            ) : (
+              <>
+                <Copy size={17} /> Copy link
+              </>
+            )}
+          </button>
         </div>
-      </dialog>
-    </div>
+        <span className="sr-only" role="status">
+          {copied ? 'Link copied' : ''}
+        </span>
+        <p
+          className="rise mt-4 font-mono text-[0.72rem] tracking-wide text-ink-3"
+          style={{ '--delay': '.28s' } as CSSProperties}
+        >
+          {url.replace(/^https?:\/\//, '') || ' '}
+        </p>
+
+        <dialog
+          ref={sheet}
+          className="sheet"
+          aria-labelledby="reminder-title"
+          onClick={(event) => event.target === sheet.current && closeCalendar()}
+        >
+          <div className="p-2">
+            <div className="flex items-start gap-3 px-3 pt-3 pb-4 text-left">
+              <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[10px] bg-lavender/12 text-lavender">
+                <Calendar size={18} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p id="reminder-title" className="font-medium text-ink">
+                  Add a reminder
+                </p>
+                <p className="mt-0.5 text-sm text-ink-3">Tomorrow at {time} · 15 minutes</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCalendar}
+                className="-mt-1 -mr-1 grid size-9 place-items-center rounded-lg text-ink-3 hover:bg-ink/[0.06] hover:text-ink"
+                aria-label="Close"
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <ul className="space-y-1">
+              {options.map((option) => (
+                <li key={option.label}>
+                  <a
+                    href={option.href}
+                    target={option.external ? '_blank' : undefined}
+                    rel={option.external ? 'noreferrer' : undefined}
+                    onClick={() => window.setTimeout(closeCalendar, 300)}
+                    className="flex items-center gap-3 rounded-xl bg-ink/[0.035] px-4 py-3.5 text-left transition-colors active:bg-ink/[0.07]"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[0.95rem] text-ink">{option.label}</span>
+                      <span className="block text-[0.8rem] text-ink-3">{option.detail}</span>
+                    </span>
+                    <ChevronRight size={16} className="text-ink-3" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </dialog>
+      </div>
+    </>
   )
 }
 
@@ -222,7 +219,6 @@ function LaptopVisual() {
   ]
   return (
     <div className="laptop rise relative w-[min(19rem,82vw)]" aria-hidden="true">
-      <div className="dawn laptop-dawn" />
       <div className="laptop-lid">
         <div
           className="app flex h-full overflow-hidden rounded-[7px] bg-(--sidebar)"

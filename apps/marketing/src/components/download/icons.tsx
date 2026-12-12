@@ -1,5 +1,5 @@
-import { Apple, Terminal, Windows } from '@inlark/ui/icons'
-import type { Build, Os } from '../../data/release'
+import { Apple, Windows } from '@inlark/ui/icons'
+import type { Os } from '../../data/release'
 import { Mark } from '../Mark'
 
 /** Tux, drawn in the same outline style as the other platform icons. */
@@ -41,16 +41,12 @@ export function OsIcon({
   return <Tux size={size} className={className} />
 }
 
-export function BuildIcon({ build, size = 20 }: { build: Build; size?: number }) {
-  return build.file ? <OsIcon os={build.os} size={size} /> : <Terminal size={size} />
-}
-
 /** The app icon: the mark on its lit indigo tile. */
 export function AppTile({ size = 64, className = '' }: { size?: number; className?: string }) {
   return (
     <span
       className={
-        'grid shrink-0 place-items-center scheme-dark bg-linear-to-br from-[#6268ef] via-[#484bd3] to-[#292397] shadow-[inset_0_1px_0_#ffffff40,0_10px_24px_-14px_#000] ' +
+        'app-tile grid shrink-0 place-items-center scheme-dark bg-linear-to-br from-[#6268ef] via-[#484bd3] to-[#292397] shadow-[inset_0_1px_0_#ffffff40,0_10px_24px_-14px_#000] ' +
         className
       }
       style={{ width: size, height: size, borderRadius: size * 0.29 }}

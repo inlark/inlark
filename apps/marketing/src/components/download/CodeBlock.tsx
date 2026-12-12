@@ -90,10 +90,8 @@ export function CodeBlock({
   return (
     <div
       className={
-        'relative flex flex-col overflow-hidden rounded-xl border bg-black/40 light:bg-white ' +
-        (title
-          ? 'border-line-strong shadow-[0_20px_40px_-20px_#000] light:shadow-[0_20px_40px_-20px_rgb(22_24_36/0.2)] '
-          : 'border-line ') +
+        'relative flex flex-col overflow-hidden rounded-xl border bg-night-2 ' +
+        (title ? 'border-line-strong shadow-[0_16px_30px_-20px_#0c19356b] ' : 'border-line ') +
         className
       }
     >

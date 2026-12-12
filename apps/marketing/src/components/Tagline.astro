@@ -1,0 +1,99 @@
+---
+// The social card uses the same lettering, with no interactive controls.
+interface Props {
+  interactive?: boolean
+}
+const { interactive = false } = Astro.props
+---
+
+<!-- One of the swifts from the landscape dots the i. The letter stays real, selectable text. -->
+<span class="tagline">
+  <span class="word">
+    {interactive && (
+      <button
+        type="button"
+        data-postcard
+        aria-haspopup="dialog"
+        aria-controls="postcard"
+        aria-label="Open a postcard from the inlark swift"
+      ></button>
+    )}
+    <svg viewBox="0 0 64 36" fill="currentColor" aria-hidden="true">
+      <path d="M.6 12.7C14.3 8.5 26.4 11.6 34.3 17.9C40.2 7.5 50.8 1.1 63.5.4C52.2 5.3 45.7 12.4 42.8 19.3C45.1 18 48.6 18.4 50.1 20.2L53.9 21.3L49.3 22.4Q44.4 27.1 37.6 26L26.2 34.4L29.5 27.2L20 27.3L29.4 22.2C23 15.3 10.1 12.6.6 12.7Z"></path>
+    </svg>
+    Ema<span class="stem">i</span>l
+  </span>
+  , at ease.
+</span>
+
+<style>
+  .tagline {
+    /* Keep the display cut and the dot in the same position at every size. */
+    font-variation-settings: 'opsz' 48;
+    font-weight: 450;
+    letter-spacing: -0.039em;
+    word-spacing: 0.018em;
+    line-height: 1;
+  }
+  .word {
+    position: relative;
+    white-space: nowrap;
+  }
+  .stem {
+    margin-inline: 0.012em 0.022em;
+    clip-path: inset(20% -25% -10%);
+  }
+  svg {
+    position: absolute;
+    top: -0.04em;
+    right: 0.255em;
+    width: 0.325em;
+    pointer-events: none;
+    transition: transform 0.4s var(--ease-out-expo);
+  }
+  button {
+    position: absolute;
+    z-index: 1;
+    top: 0.05em;
+    right: 0.418em;
+    transform: translate(50%, -50%);
+    width: max(0.42em, 2.25rem);
+    height: max(0.31em, 2rem);
+    border-radius: 50%;
+  }
+  button:is(:hover, :focus-visible) + svg {
+    transform: translate(0.025em, -0.07em) rotate(-12deg) scale(1.15);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    /* Only the homepage has a button. Opening the postcard resets the flight for its return. */
+    button + svg {
+      animation: fly-in 1.1s cubic-bezier(0.36, 0.4, 0.62, 1) 0.18s backwards;
+    }
+    :global(body:has(#postcard[open])) button + svg {
+      animation: none;
+    }
+    /* Ease forward once over the full flight. The climb and bank peak independently. */
+    @keyframes fly-in {
+      from {
+        translate: -33vw -0.3em;
+        scale: 0.5;
+        rotate: -18deg;
+        opacity: 0;
+      }
+      24% {
+        opacity: 1;
+        transform: translateY(-0.65em);
+        animation-timing-function: ease-in-out;
+      }
+      54% {
+        rotate: 18deg;
+        animation-timing-function: ease-in-out;
+      }
+    }
+  }
+  @media (scripting: none) {
+    button {
+      display: none;
+    }
+  }
+</style>

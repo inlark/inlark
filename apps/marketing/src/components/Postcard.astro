@@ -1,0 +1,223 @@
+---
+import { Download, RefreshCw } from '@inlark/ui/icons'
+import Viewer from './Viewer.astro'
+import { Mark } from './Mark'
+
+const artwork = '/attachments/airmail.webp'
+---
+
+<Viewer id="postcard" label="A postcard from the inlark swift">
+  <div class="mailpiece">
+    <div class="front">
+      <img
+        src={artwork}
+        width="1536"
+        height="1024"
+        loading="lazy"
+        alt="A swift carries a tiny letter over an Alpine lake and a hillside covered in poppies."
+      />
+    </div>
+    <div class="back" aria-hidden="true">
+      <div class="note">
+        <p>Dear friend,</p>
+        <p>
+          I spend most days dotting the i in Email. Thanks for giving me an excuse to stretch my
+          wings. I made it all the way to the lake this time.
+        </p>
+        <p>
+          Yours,
+          <br />
+          The inlark swift
+        </p>
+      </div>
+      <div class="address" aria-hidden="true">
+        <div class="stamp">
+          <Mark size={30} /> inlark
+        </div>
+        <svg class="postmark" viewBox="0 0 180 95" fill="none" stroke="currentColor">
+          <circle cx="48" cy="47" r="44"></circle>
+          <circle cx="48" cy="47" r="39"></circle>
+          <path d="M12 35h72M12 59h72"></path>
+          <g fill="currentColor" stroke="none" text-anchor="middle" font-size="12">
+            <text x="48" y="29" letter-spacing="2">
+              VIA
+            </text>
+            <text x="48" y="51" data-postmark></text>
+            <text x="48" y="76" letter-spacing="2">
+              AIR
+            </text>
+          </g>
+          {[28, 38, 48, 58, 68].map((y) => (
+            <path d={`M96 ${y}q10 -7 20 0t20 0 20 0 20 0`} />
+          ))}
+        </svg>
+        <span>To the curious one</span>
+      </div>
+    </div>
+  </div>
+  <Fragment slot="controls">
+    <button class="flip" type="button">
+      <RefreshCw size={17} /> <span>Read the note</span>
+    </button>
+    <a
+      href={artwork}
+      download="inlark-airmail.webp"
+      aria-label="Save illustration"
+      title="Save illustration"
+    >
+      <Download size={18} />
+    </a>
+  </Fragment>
+</Viewer>
+
+<script>
+  const postcard = document.querySelector<HTMLDialogElement>('#postcard')!
+  const card = postcard.querySelector<HTMLElement>('.mailpiece')!
+  const flip = postcard.querySelector<HTMLButtonElement>('.flip')!
+  const date = postcard.querySelector('[data-postmark]')!
+
+  function turn(over: boolean) {
+    card.classList.toggle('turned', over)
+    card.querySelector('.front')!.setAttribute('aria-hidden', String(over))
+    card.querySelector('.back')!.setAttribute('aria-hidden', String(!over))
+    flip.querySelector('span')!.textContent = over ? 'See the picture' : 'Read the note'
+  }
+
+  flip.addEventListener('click', () => turn(!card.classList.contains('turned')))
+  card.addEventListener('click', () => flip.click())
+
+  // The keyboard demo can also reveal the postcard after the last message is archived.
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-postcard]')) return
+    date.textContent = new Date()
+      .toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: '2-digit',
+      })
+      .toUpperCase()
+    turn(false)
+    postcard.showModal()
+  })
+</script>
+
+<style>
+  .mailpiece {
+    width: min(45rem, calc(100vw - 3rem), max(24rem, 120dvh - 11rem));
+    aspect-ratio: 3 / 2;
+    position: relative;
+    container-type: inline-size;
+    transform-style: preserve-3d;
+    transform: perspective(95rem) rotateZ(-2deg);
+    transition: transform 0.68s cubic-bezier(0.65, 0, 0.22, 1);
+    cursor: pointer;
+  }
+  .mailpiece.turned {
+    transform: perspective(95rem) rotateZ(1deg) rotateY(180deg);
+  }
+  .front,
+  .back {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    border-radius: 3px;
+    background: #fffaf0;
+    color: #233844;
+    box-shadow: 0 25px 65px -20px #000b;
+  }
+  .front {
+    padding: 2.1cqw;
+  }
+  .front img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .back {
+    display: grid;
+    grid-template-columns: 55% 45%;
+    transform: rotateY(180deg);
+    padding: 5.5cqw;
+    font-family: var(--editorial);
+  }
+  .note {
+    align-self: center;
+    padding-right: 5cqw;
+    font-size: 3.45cqw;
+    line-height: 1.32;
+    letter-spacing: -0.02em;
+  }
+  .note p + p {
+    margin-top: 3.3cqw;
+  }
+  .address {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 13cqw 0 0 5cqw;
+    border-left: 1px solid #324e6459;
+    font-size: 3.15cqw;
+  }
+  .address span {
+    width: 100%;
+    border-bottom: 1px solid #324e6459;
+    box-shadow:
+      0 6cqw #fffaf0,
+      0 calc(6cqw + 1px) #324e6459;
+    padding-bottom: 0.8cqw;
+  }
+  .stamp {
+    position: absolute;
+    right: 0;
+    top: 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    width: 12.5cqw;
+    height: 15cqw;
+    border: 0.55cqw dashed #fffaf0;
+    background: #236559;
+    color: #fffaf0;
+    font: 650 2.3cqw var(--font-sans);
+    transform: rotate(4deg);
+  }
+  .stamp :global(svg) {
+    width: 6cqw;
+    height: 6cqw;
+  }
+  .postmark {
+    position: absolute;
+    top: 3cqw;
+    right: 3cqw;
+    width: 27cqw;
+    opacity: 0.74;
+    transform: rotate(-12deg);
+    font-family: var(--font-mono);
+  }
+  .flip {
+    padding: 0 1.15rem;
+    min-width: 10.25rem;
+  }
+  @media (max-width: 32rem) {
+    .mailpiece {
+      aspect-ratio: 1.22;
+    }
+    .front img {
+      object-position: 38%;
+    }
+    .note {
+      font-size: 4.25cqw;
+      padding-right: 4cqw;
+    }
+    .back {
+      grid-template-columns: 65% 35%;
+      padding: 4cqw;
+    }
+    .postmark {
+      width: 30cqw;
+    }
+    .address span {
+      text-wrap: balance;
+    }
+  }
+</style>

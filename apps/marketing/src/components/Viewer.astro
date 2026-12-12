@@ -1,0 +1,89 @@
+---
+import { X } from '@inlark/ui/icons'
+
+interface Props {
+  id: string
+  label: string
+}
+
+const { id, label } = Astro.props
+---
+
+<dialog id={id} class="viewer" aria-label={label}>
+  <div class="content">
+    <slot />
+    <div class="tools">
+      <slot name="controls" />
+      <form method="dialog">
+        <button aria-label="Close" title="Close (Esc)">
+          <X size={20} />
+        </button>
+      </form>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  for (const viewer of document.querySelectorAll<HTMLDialogElement>('dialog.viewer')) {
+    viewer.addEventListener('click', (event) => {
+      if (event.target === viewer) viewer.close()
+    })
+  }
+</script>
+
+<style>
+  :global(html:has(dialog.viewer[open])) {
+    overflow: hidden;
+  }
+  .viewer {
+    margin: auto;
+    max-width: 100%;
+    max-height: 100dvh;
+    padding: 1.25rem;
+    color: white;
+    background: transparent;
+    border: 0;
+  }
+  .viewer::backdrop {
+    background: #08090bd9;
+    backdrop-filter: blur(12px);
+  }
+  .viewer[open] .content {
+    animation: unpack 0.45s var(--ease-out-expo);
+  }
+  @keyframes unpack {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.94);
+    }
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 1.5rem;
+    gap: 0.6rem;
+  }
+  .tools :global(:is(button, a)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid #ffffff36;
+    background: #19191ac9;
+    border-radius: 100px;
+    color: white;
+    font-weight: 540;
+    font-size: 0.95rem;
+    transition: background-color 0.2s;
+  }
+  .tools :global(:is(button, a):hover) {
+    background: #44444a;
+  }
+  .tools :global(:focus-visible) {
+    outline-color: white;
+  }
+</style>

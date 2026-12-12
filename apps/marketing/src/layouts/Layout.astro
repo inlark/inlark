@@ -2,7 +2,11 @@
 import '@fontsource-variable/hanken-grotesk'
 import '@fontsource-variable/jetbrains-mono'
 import '@fontsource-variable/inter'
+import '@fontsource-variable/newsreader/standard.css'
 import '../styles/global.css'
+import '../styles/site.css'
+import Nav from '../components/Nav.astro'
+import Footer from '../components/Footer.astro'
 
 interface Props {
   title: string
@@ -22,8 +26,8 @@ const url = new URL(Astro.url.pathname, Astro.site)
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#bbd1f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a1a42" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -38,10 +42,15 @@ const url = new URL(Astro.url.pathname, Astro.site)
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="inlark: beautiful email, for everyone. The unified inbox rising over a dawn horizon."
+      content="inlark — Email, at ease. The unified inbox against an alpine sunrise."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <script is:inline>
+      // Apply the visitor’s choice before painting. Otherwise CSS follows the system.
+      try {
+        const mode = localStorage.getItem('inlark-appearance')
+        if (mode === 'light' || mode === 'dark') document.documentElement.dataset.appearance = mode
+      } catch {}
       // Names the visitor's desktop system before the first paint, so download buttons can say it.
       ;(() => {
         const ua = navigator.userAgent
@@ -59,8 +68,10 @@ const url = new URL(Astro.url.pathname, Astro.site)
     </script>
     <slot name="head" />
   </head>
-  <body class="bg-night font-sans text-ink antialiased">
+  <body id="top" class="site bg-night font-sans text-ink antialiased">
+    <Nav />
     <slot />
+    <Footer />
     <script>
       // Reveal sections as they scroll into view. Without JavaScript they are simply visible.
       const observer = new IntersectionObserver(

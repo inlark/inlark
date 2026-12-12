@@ -1,23 +1,19 @@
 @import 'tailwindcss';
 
-/* The site follows the visitor's system appearance. Tokens hold a light and a dark value, and
-   `light:` styles the few places where a token isn't enough. */
-@custom-variant light (@media (prefers-color-scheme: light));
-
 @theme {
   /* The wordmark is drawn from Hanken Grotesk, so the site sets its own words in it too. */
   --font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', monospace;
   --font-app: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 
-  --color-night: light-dark(#fbfbfc, #08080a);
-  --color-night-2: light-dark(#ffffff, #0e0e10);
-  --color-ink: light-dark(#17171a, #f2f2f4);
-  --color-ink-2: light-dark(#52535a, #a5a5ac);
-  --color-ink-3: light-dark(#6c6d75, #7d7d85);
-  --color-line: light-dark(rgb(20 20 30 / 0.08), rgb(255 255 255 / 0.07));
-  --color-line-strong: light-dark(rgb(20 20 30 / 0.14), rgb(255 255 255 / 0.12));
-  --color-lavender: light-dark(#5d57c9, #aaa6ec);
+  --color-night: light-dark(#f7f8fa, #111112);
+  --color-night-2: light-dark(#fff, #1e1e20);
+  --color-ink: light-dark(#202127, #f2f2f3);
+  --color-ink-2: light-dark(#50525a, #c3c3c8);
+  --color-ink-3: light-dark(#656872, #a7a7af);
+  --color-line: light-dark(#17191f19, #ffffff16);
+  --color-line-strong: light-dark(#17191f2d, #ffffff26);
+  --color-lavender: light-dark(#635db5, #aaa6ec);
   --color-indigo: #6268ef;
   --color-iris: #484bd3;
   --color-leaf: light-dark(#2e8559, #76bc9a);
@@ -35,7 +31,7 @@
 /* The page's shared column. Product visuals align to its edges. */
 @utility wrap {
   width: 100%;
-  max-width: 76rem;
+  max-width: 73rem;
   margin-inline: auto;
   padding-inline: 1.25rem;
   @media (width >= 40rem) {
@@ -327,79 +323,6 @@
     from {
       opacity: 0;
       transform: perspective(2200px) rotateX(16deg) translateY(64px) scale(0.97);
-    }
-  }
-
-  /* ──────────────────────────────────────────────────────────────────────────────
-     First light: the product lit from behind, in the app's own indigo. The box is the sky and
-     its lower edge is the horizon, so whatever sits in front of it appears to come up with the
-     light.
-     ────────────────────────────────────────────────────────────────────────────── */
-  .dawn {
-    /* Where along the horizon the light comes up. */
-    --dawn-x: 50%;
-    position: absolute;
-    left: 50%;
-    width: 100vw;
-    transform: translateX(-50%);
-    overflow: hidden;
-    pointer-events: none;
-  }
-  .dawn::before {
-    content: '';
-    position: absolute;
-    left: var(--dawn-x);
-    bottom: 0;
-    width: min(1900px, 200vw);
-    height: 100%;
-    translate: -50% 0;
-    transform-origin: 50% 100%;
-    background:
-      radial-gradient(
-        26% 20% at 50% 100%,
-        light-dark(rgb(124 118 236 / 0.3), rgb(226 224 255 / 0.5)),
-        transparent
-      ),
-      radial-gradient(
-        38% 56% at 50% 100%,
-        light-dark(rgb(98 104 239 / 0.26), rgb(112 118 245 / 0.5)),
-        light-dark(rgb(98 104 239 / 0.1), rgb(98 104 239 / 0.2)) 52%,
-        transparent
-      ),
-      radial-gradient(
-        50% 100% at 50% 100%,
-        light-dark(rgb(124 118 236 / 0.12), rgb(72 75 211 / 0.26)),
-        transparent
-      );
-    /* A little fine noise in the light's opacity keeps the gradient from banding on dark screens. */
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .2 0 0 0 .88'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    animation: dawn-rise 2.8s var(--ease-out-expo) 0.1s both;
-  }
-  .dawn::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0;
-    height: 1px;
-    background: linear-gradient(
-      90deg,
-      transparent,
-      light-dark(rgb(93 87 201 / 0.22), rgb(170 166 236 / 0.3)) 12%,
-      light-dark(rgb(93 87 201 / 0.6), rgb(224 222 255 / 0.9)) var(--dawn-x),
-      light-dark(rgb(93 87 201 / 0.22), rgb(170 166 236 / 0.3)) 88%,
-      transparent
-    );
-    animation: horizon-draw 2.2s var(--ease-out-expo) both;
-  }
-  @keyframes dawn-rise {
-    from {
-      opacity: 0;
-      transform: scale(0.7, 0.4);
-    }
-  }
-  @keyframes horizon-draw {
-    from {
-      opacity: 0;
-      transform: scaleX(0.2);
     }
   }
 
@@ -874,12 +797,6 @@
     border-radius: 0 0 5px 5px;
     background: rgb(0 0 0 / 0.35);
   }
-  /* The laptop stands on the horizon, with the day coming up behind its screen. */
-  .laptop-dawn {
-    bottom: 5px;
-    z-index: -1;
-    height: 17rem;
-  }
   .laptop-row {
     animation: rise-in 0.8s var(--ease-out-expo) both;
     animation-delay: calc(0.5s + var(--i, 0) * 0.08s);
@@ -894,7 +811,7 @@
     border: 1px solid var(--color-line-strong);
     border-radius: 1.4rem;
     color: var(--color-ink);
-    background: linear-gradient(180deg, light-dark(#ffffff, #171718), light-dark(#f7f7f9, #0f0f10));
+    background: var(--color-night-2);
     box-shadow: 0 -20px 80px -20px light-dark(rgb(22 24 36 / 0.2), rgb(0 0 0 / 0.9));
   }
   .sheet[open] {
