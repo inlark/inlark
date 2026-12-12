@@ -735,6 +735,14 @@ describe('JMAP request budget', () => {
     )
   })
   it('keeps the full source for messages that are or may be signed or encrypted', async () => {
+    const signature = {
+      partId: '2',
+      blobId: 'envelope',
+      type: 'application/pkcs7-signature',
+      name: 'smime.p7s',
+      'header:Content-Transfer-Encoding:asText': 'base64',
+    }
+    const file = { ...signature, partId: '1.2', blobId: 'document', name: 'report.p7s' }
     const cases: Record<string, Record<string, unknown>> = {
       signed: {
         bodyStructure: {
@@ -744,6 +752,16 @@ describe('JMAP request budget', () => {
             { partId: '2', type: 'application/pgp-signature' },
           ],
         },
+      },
+      smime: {
+        bodyStructure: {
+          type: 'multipart/signed',
+          subParts: [
+            { type: 'multipart/mixed', subParts: [{ partId: '1', type: 'text/plain' }, file] },
+            signature,
+          ],
+        },
+        attachments: [file, signature],
       },
       encrypted: { bodyStructure: { type: 'multipart/encrypted', subParts: [] } },
       armored: {
@@ -800,6 +818,9 @@ describe('JMAP request budget', () => {
     const [account] = await provider.connect()
     const messages = await provider.conversation(account, 'thread')
     expect(messages.filter((m) => m.plainSource).map((m) => m.id)).toEqual([])
+    expect(messages.find((m) => m.id === 'smime')?.attachments).toMatchObject([
+      { blobId: 'document', name: 'report.p7s' },
+    ])
   })
   it('needs no source for attachments sent as base64', async () => {
     const { provider } = fixture({

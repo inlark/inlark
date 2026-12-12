@@ -1,4 +1,5 @@
 import { parseUnsubscribe, type Attachment, type Message } from '@inlark/core'
+import { smimeSignaturePart } from '@inlark/mime'
 import type { BodyPart, IndexedMessage, NewMessage } from './metadata-index'
 import type { FetchedMessage } from './port'
 
@@ -73,13 +74,17 @@ export function isAttachmentPart(part: BodyPart): boolean {
   if (part.disposition === 'inline' && contentId(part)) return false
   return !!filename(part) || !isText(part)
 }
+function attachmentParts(structure?: BodyPart) {
+  const parts = structure?.childNodes
+  return leaves(parts && smimeSignaturePart(structure.type, parts) ? parts[0] : structure)
+}
 export function hasAttachment(structure?: BodyPart): boolean {
-  return leaves(structure).some(isAttachmentPart)
+  return attachmentParts(structure).some(isAttachmentPart)
 }
 
 /** Parts to show and download: attachments plus inline images referenced by Content-ID. */
-export function attachmentsOf(message: IndexedMessage): Attachment[] {
-  return leaves(message.bodyStructure)
+export function attachmentsOf(message: Pick<IndexedMessage, 'id' | 'bodyStructure'>): Attachment[] {
+  return attachmentParts(message.bodyStructure)
     .filter((part) => isAttachmentPart(part) || (contentId(part) && !isText(part)))
     .map((part) => ({
       blobId: blobId(message.id, section(part)),
