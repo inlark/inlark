@@ -601,6 +601,93 @@ describe('undo send', () => {
     await expect(service.holdSend(draft)).rejects.toThrow()
   })
 
+  it('keeps the approved message locked when an autosave queues behind the hold', async () => {
+    const edit = {
+      ...draft,
+      to: [{ name: 'Other', email: 'other@example.com' }],
+      text: 'Late edit',
+      updatedAt: '2026-09-23T11:00:00Z',
+    }
+    // All four calls start before the first local save finishes.
+    const [held, saved] = await Promise.all([
+      service.holdSend(draft),
+      service.syncDraft(edit),
+      expect(service.deleteDraft(draft.id)).rejects.toThrow('finish saving'),
+      expect(service.send(edit)).rejects.toThrow('still saving'),
+    ])
+    expect(JmapProvider.prototype.createDraft).not.toHaveBeenCalled()
+    expect(saved).toMatchObject({ ...draft, status: 'sending' })
+    expect(await service.heldSends()).toEqual([held])
+    await service.saveDraft(edit)
+    await expect(service.deleteDraft(draft.id)).rejects.toThrow('finish saving')
+    await expect(service.lockEncryption()).rejects.toThrow('Wait for drafts and sends')
+    expect(await service.drafts()).toMatchObject([{ ...draft, status: 'sending' }])
+
+    // A local autosave requested during the countdown must not slip through at send time.
+    const saving = service.saveDraft(edit)
+    const sending = service.sendNow(draft.id)
+    await expect(service.deleteDraft(draft.id)).rejects.toThrow('finish saving')
+    await Promise.all([saving, sending])
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(JmapProvider.prototype.createDraft).mock.calls[0][1]).toMatchObject({
+      text: draft.text,
+      to: draft.to,
+    })
+  })
+
+  it('undoes a hold with an overlapping sync without creating a server draft', async () => {
+    await Promise.all([service.holdSend(draft), service.syncDraft({ ...draft, text: 'Old edit' })])
+    const [, restored] = await Promise.all([
+      service.saveDraft({ ...draft, text: 'Late edit' }),
+      service.cancelSend(draft.id),
+    ])
+    expect(restored).toEqual(draft)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(submit).not.toHaveBeenCalled()
+    expect(JmapProvider.prototype.createDraft).not.toHaveBeenCalled()
+    expect(await service.heldSends()).toEqual([])
+    expect(await service.drafts()).toEqual([draft])
+    await service.deleteDraft(draft.id)
+    expect(await service.drafts()).toEqual([])
+  })
+
+  it('discards autosaves from before and during hold persistence when the queue drains after Undo', async () => {
+    const write = store.write.bind(store)
+    let finishHold!: () => void
+    let finishOtherSave!: () => void
+    vi.spyOn(store, 'write').mockImplementation(async (name, data, version) => {
+      await write(name, data, version)
+      if (name === 'submissions' && !finishHold)
+        await new Promise<void>((resolve) => (finishHold = resolve))
+      if (name === 'drafts' && finishHold && !finishOtherSave)
+        await new Promise<void>((resolve) => (finishOtherSave = resolve))
+    })
+
+    // Queue a sync behind another draft before the hold has claimed its busy flag.
+    const holding = service.holdSend(draft)
+    const other = service.saveDraft({ ...draft, id: 'b551dc13-7d84-4c62-8193-f06619ff4656' })
+    const syncing = service.syncDraft({ ...draft, text: 'Queued edit' })
+    await vi.waitFor(() => expect(finishHold).toBeDefined())
+    await vi.waitFor(() => expect(finishOtherSave).toBeDefined())
+    const autosave = service.saveDraft({ ...draft, text: 'Late edit' })
+
+    finishHold()
+    await holding
+    await service.cancelSend(draft.id)
+    finishOtherSave()
+    await Promise.all([other, syncing, autosave])
+    expect(JmapProvider.prototype.createDraft).not.toHaveBeenCalled()
+    expect((await service.drafts()).find((d) => d.id === draft.id)).toEqual(draft)
+  })
+
+  it('allows a new save if the approved draft could not be written', async () => {
+    vi.spyOn(store, 'write').mockRejectedValueOnce(new Error('Disk full'))
+    await expect(service.holdSend(draft)).rejects.toThrow('Disk full')
+    const edit = { ...draft, text: 'Edited after failure' }
+    expect(await service.saveDraft(edit)).toEqual(edit)
+    expect(await service.heldSends()).toEqual([])
+  })
+
   it('reports a send that fails after the window, keeping the draft', async () => {
     submit.mockRejectedValue(new JmapError('submissionRejected', 'Recipient rejected'))
     await service.holdSend(draft)
