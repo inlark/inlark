@@ -209,6 +209,24 @@ describe('IMAP account setup', () => {
     const review = await service.setFolderMappings(accountId, { archive: { path: 'INBOX' } })
     expect(review.mappings.archive).toEqual({ path: 'INBOX', source: 'user' })
   })
+  it('restores custom and disabled special folders after a restart', async () => {
+    server.addMailbox('Old mail')
+    await service.connect(input)
+    await service.setFolderMappings(accountId, { archive: { path: 'Old mail' }, junk: null })
+    await restart()
+    const { mappings } = await service.folderMappings(accountId)
+    expect(mappings.archive).toEqual({ path: 'Old mail', source: 'user' })
+    expect(mappings.junk).toBeNull()
+  })
+  it('uses a new folder choice when editing a connection and on the next reconnect', async () => {
+    server.addMailbox('All mail')
+    await service.connect({ ...input, folders: { archive: null } })
+    await service.connect({ ...input, folders: { archive: { path: 'All mail' } } })
+    const choice = { path: 'All mail', source: 'user' }
+    expect((await service.folderMappings(accountId)).mappings.archive).toEqual(choice)
+    await service.reconnect('imap-connection')
+    expect((await service.folderMappings(accountId)).mappings.archive).toEqual(choice)
+  })
 })
 
 describe('legacy connection migration', () => {
