@@ -22,7 +22,6 @@ import {
   Trash2,
   Mail,
   Settings as SettingsIcon,
-  ChevronRight,
   ChevronDown,
   Keyboard,
   Coffee,
@@ -89,7 +88,11 @@ import { Reader, type UnsubscribeState } from './Reader'
 import { MoveDialog } from './MoveDialog'
 import { CommandPalette, type Command } from './CommandPalette'
 import { Sidebar, views } from './Sidebar'
-import { ConversationList, type ConversationListHandle } from './ConversationList'
+import {
+  ConversationList,
+  ConversationListSkeleton,
+  type ConversationListHandle,
+} from './ConversationList'
 import { DraftRows, DraftSelectionBar, deletable, type DraftItem } from './DraftList'
 import { longDate } from './mail-date'
 import {
@@ -445,6 +448,17 @@ export function App() {
     [conversations, drafts.data, localDraftsHere],
   )
   const draftItems = allDraftItems.filter((item) => !discarding.has(item.key))
+  const loadingCount = mail.isLoading || (view === 'drafts' && drafts.isLoading)
+  // Synced drafts can already be visible locally while the server list is still catching up.
+  const draftTotal =
+    view === 'drafts'
+      ? Math.max(
+          draftItems.length,
+          total +
+            localDraftsHere.filter((d) => !d.serverId).length -
+            (allDraftItems.length - draftItems.length),
+        )
+      : 0
   const submissions = useQuery({
     queryKey: ['submissions'],
     queryFn: () => api.submissions(),
@@ -2025,7 +2039,12 @@ export function App() {
           setFolderDialog({ operation, accountId, folder })
         }
       />
-      <main className="main-content @container/mail shadow-[0_2px_8px_#0000000a] relative flex-1 min-w-0 flex flex-col bg-background border border-solid border-border-strong rounded-xl overflow-hidden">
+      <main
+        className={cn(
+          'main-content @container/mail relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-strong bg-background shadow-[0_2px_8px_#0000000a]',
+          '[--mail-gutter:28px] @max-[900px]/mail:[&>*]:[--mail-gutter:22px] @max-[680px]/mail:[&>*]:[--mail-gutter:20px]',
+        )}
+      >
         <UpdateNotice status={updateStatus} />
         {!boot.data ? (
           <EmptyState
@@ -2093,39 +2112,45 @@ export function App() {
           )
         ) : (
           <>
-            <div
-              className={cn(
-                'list-heading flex items-center justify-between pt-5.25 pb-4.75 px-7 shrink-0 gap-4 [&_h1]:m-0 [&_h1]:flex',
-                '[&_h1]:items-center [&_h1]:gap-2.5 [&_h1]:text-[22px] [&_h1]:tracking-[-0.65px] [&_h1]:leading-[1.3]',
-                '[&_h1]:font-semibold [&_h1>span]:text-[12px] [&_h1>span]:tracking-[0] [&_h1>span]:font-medium',
-                '[&_h1>span]:text-muted [&_h1>span]:bg-surface [&_h1>span]:border [&_h1>span]:border-solid',
-                '[&_h1>span]:border-border [&_h1>span]:py-[2px] [&_h1>span]:px-1.75 [&_h1>span]:rounded-md',
-                '[&_h1>span]:tabular-nums [&_p]:text-muted [&_p]:text-[12px] [&_p]:mt-1.75 [&_p]:mb-0 [&_p]:mx-0',
-                '@max-[900px]/mail:pl-5.5 @max-[900px]/mail:pr-5.5 @max-[680px]/mail:pt-5 @max-[680px]/mail:pb-4.25',
-                '@max-[680px]/mail:px-5 @max-[440px]/mail:[&_h1]:text-[21px]',
-              )}
-            >
-              <div className="list-title min-w-0">
-                <div className="list-eyebrow [&_svg]:text-faint flex items-center gap-1.75 text-[11px] text-muted mb-1.5">
-                  Mail <ChevronRight size={10} />
+            <div className="list-heading flex shrink-0 items-center gap-x-2 gap-y-3 px-(--mail-gutter) pt-4.5 pb-3.5 @max-[640px]/mail:flex-wrap">
+              <div className="list-title min-w-0 flex-1">
+                <div className="flex items-center gap-3">
+                  <h1 className="flex min-w-0 items-center gap-2.5 text-[21px] font-semibold leading-8 tracking-[-0.55px] text-strong">
+                    <span className="truncate" title={title}>
+                      {title}
+                    </span>
+                    {loadingCount ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-5.5 w-9 shrink-0 rounded-md bg-strong/5"
+                      />
+                    ) : (
+                      <span className="shrink-0 rounded-md bg-strong/5 px-1.75 text-[12px] leading-5.5 font-medium tracking-normal text-secondary tabular-nums">
+                        {view === 'drafts'
+                          ? draftTotal.toLocaleString()
+                          : total.toLocaleString() + (incomplete.length ? '+' : '')}
+                      </span>
+                    )}
+                  </h1>
+                  <span className="h-4 w-px shrink-0 bg-border-strong" />
                   <Dropdown
                     trigger={
                       <button
                         className={cn(
-                          'account-switcher inline-flex items-center gap-1.5 py-[2px] px-1.25 my-[-2px] -mx-1.25 border-0 rounded-xs',
-                          'bg-none bg-transparent text-[inherit] min-w-0 [&>span:not(.account-mark)]:overflow-hidden',
-                          '[&>span:not(.account-mark)]:text-ellipsis [&>span:not(.account-mark)]:whitespace-nowrap hover:text-foreground',
-                          'hover:bg-hover data-popup-open:text-foreground data-popup-open:bg-hover',
+                          'account-switcher -mx-1.5 inline-flex h-7.5 min-w-0 max-w-[48%] items-center gap-1.75 rounded-md px-1.5 text-[12px] text-secondary',
+                          'hover:bg-hover hover:text-strong data-popup-open:bg-hover data-popup-open:text-strong',
                         )}
                         aria-label="Switch account"
                       >
                         {account && <AccountMark account={account} size={16} />}
-                        <span>{account?.name || 'All accounts'}</span>
-                        <ChevronDown size={11} />
+                        <span className="truncate" title={account?.email}>
+                          {account?.name || 'All accounts'}
+                        </span>
+                        <ChevronDown size={13} className="text-muted" />
                       </button>
                     }
                   >
-                    <div className="account-menu [&_.menu-item]:min-h-12 [&_.menu-item]:gap-3 w-62.5 max-w-[calc(100vw_-_40px)] max-h-[min(420px,_65vh)] overflow-y-auto">
+                    <div className="account-menu [&_.menu-item]:min-h-12 [&_.menu-item]:gap-3 w-70 max-w-[calc(100vw_-_40px)] max-h-[min(420px,_65vh)] overflow-y-auto">
                       <div className="menu-label py-1.75 px-2.5 text-[11px] text-muted">
                         Mail accounts
                       </div>
@@ -2133,9 +2158,9 @@ export function App() {
                         <Inbox size={15} />
                         <span
                           className={cn(
-                            'account-menu-label [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis',
+                            'account-menu-label text-[13px] [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis',
                             '[&_strong]:whitespace-nowrap [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis',
-                            '[&_small]:whitespace-nowrap [&_strong]:font-medium [&_small]:text-muted [&_small]:text-[10px]',
+                            '[&_small]:whitespace-nowrap [&_strong]:font-medium [&_small]:text-muted [&_small]:text-[11px]',
                             '[&_small]:mt-[2px] flex-1 min-w-0',
                           )}
                         >
@@ -2155,9 +2180,9 @@ export function App() {
                           <AccountMark account={item} size={28} />
                           <span
                             className={cn(
-                              'account-menu-label [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis',
+                              'account-menu-label text-[13px] [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis',
                               '[&_strong]:whitespace-nowrap [&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis',
-                              '[&_small]:whitespace-nowrap [&_strong]:font-medium [&_small]:text-muted [&_small]:text-[10px]',
+                              '[&_small]:whitespace-nowrap [&_strong]:font-medium [&_small]:text-muted [&_small]:text-[11px]',
                               '[&_small]:mt-[2px] flex-1 min-w-0',
                             )}
                           >
@@ -2172,20 +2197,8 @@ export function App() {
                     </div>
                   </Dropdown>
                 </div>
-                <h1>
-                  {title}
-                  <span>
-                    {view === 'drafts'
-                      ? (
-                          total +
-                          localDraftsHere.filter((d) => !d.serverId).length -
-                          (allDraftItems.length - draftItems.length)
-                        ).toLocaleString()
-                      : total.toLocaleString() + (incomplete.length ? '+' : '')}
-                  </span>
-                </h1>
                 {route.q && (
-                  <p className="search-summary flex items-baseline gap-1.5 min-w-0">
+                  <p className="search-summary mt-1 flex min-w-0 items-baseline gap-1.5 text-[12px] text-muted">
                     <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
                       Results for “{route.q}”
                     </span>
@@ -2205,31 +2218,74 @@ export function App() {
                   </p>
                 )}
               </div>
-              <div className="list-heading-actions flex items-center gap-1.25 @max-[680px]/mail:gap-[2px]">
+              {searchOpen ? (
+                <form
+                  className={cn(
+                    'mail-search flex h-8 w-[min(34cqw,440px)] items-center gap-2 rounded-lg border border-border-strong bg-surface pl-2.5 pr-0.5 text-muted',
+                    'focus-within:border-primary-solid focus-within:ring-3 focus-within:ring-primary-tint',
+                    '@max-[640px]/mail:order-last @max-[640px]/mail:w-full',
+                  )}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    go({ q: search.trim() || undefined }, false)
+                  }}
+                >
+                  <Search size={16} className="shrink-0" />
+                  <input
+                    ref={searchInput}
+                    className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] focus-visible:outline-none"
+                    placeholder={'Search ' + searchName}
+                    aria-label={'Search ' + searchName}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <kbd className="@max-[800px]/mail:hidden">Enter</kbd>
+                  <IconButton
+                    label="Clear search"
+                    onClick={() => {
+                      setSearch('')
+                      setSearchOpen(false)
+                      go({ q: undefined }, false)
+                    }}
+                  >
+                    <X size={14} />
+                  </IconButton>
+                </form>
+              ) : (
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    'h-8 gap-2 border-border-strong bg-field px-2.5 font-normal [&:hover:not(:disabled)]:border-border-strong',
+                    '@max-[640px]/mail:size-8 @max-[640px]/mail:border-transparent @max-[640px]/mail:bg-transparent',
+                    '@max-[640px]/mail:[&>span]:hidden',
+                  )}
+                  aria-label={'Search ' + searchName}
+                  title={'Search ' + searchName + (keys('search') ? ' · ' + keys('search') : '')}
+                  onClick={focusSearch}
+                >
+                  <Search size={16} />
+                  <span className="max-w-40 truncate">Search {searchName}</span>
+                  <ShortcutHint id="search" className="ml-2 max-w-20 overflow-hidden" />
+                </Button>
+              )}
+              <div className="list-heading-actions flex shrink-0 items-center gap-1">
                 <IconButton
                   label="Refresh mail"
                   shortcut={keys('refresh')}
                   onClick={() => void refresh()}
                 >
                   <RefreshCw
-                    size={15}
+                    size={16}
                     className={cn(
                       mail.isFetching && !mail.isFetchingNextPage && 'spin animate-spin',
                     )}
                   />
                 </IconButton>
-                <IconButton
-                  label={'Search ' + searchName}
-                  shortcut={keys('search')}
-                  onClick={focusSearch}
-                >
-                  <Search size={16} />
-                </IconButton>
                 {view !== 'drafts' && (
                   <Dropdown
                     trigger={
                       <IconButton label="Display options">
-                        <Rows3 size={15} />
+                        <Rows3 size={16} />
                       </IconButton>
                     }
                   >
@@ -2252,44 +2308,9 @@ export function App() {
                 )}
               </div>
             </div>
-            {searchOpen && (
-              <form
-                className={cn(
-                  'mail-search mt-0 mb-4 mx-7 flex items-center gap-2.5 border border-solid border-border-strong bg-surface',
-                  'py-[3px] pr-2 pl-3.25 rounded-[7px] text-muted [&_input]:border-0 [&_input]:bg-none [&_input]:bg-transparent',
-                  '[&_input]:py-1.75 [&_input]:px-0 [&_input]:text-[13px] focus-within:border-primary-solid',
-                  'focus-within:shadow-[0_0_0_3px_var(--accent-tint)] [&_input:focus-visible]:outline-none @max-[680px]/mail:ml-5',
-                  '@max-[680px]/mail:mr-5',
-                )}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  go({ q: search.trim() || undefined }, false)
-                }}
-              >
-                <Search size={16} />
-                <input
-                  ref={searchInput}
-                  placeholder={'Search ' + searchName}
-                  aria-label={'Search ' + searchName}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <kbd>Enter</kbd>
-                <IconButton
-                  label="Clear search"
-                  onClick={() => {
-                    setSearch('')
-                    setSearchOpen(false)
-                    go({ q: undefined }, false)
-                  }}
-                >
-                  <X size={14} />
-                </IconButton>
-              </form>
-            )}
             {!!filterChips.length && (
               <div
-                className="active-filters flex flex-wrap items-center gap-1.5 pt-0 pb-3.5 px-7 @max-[680px]/mail:pl-5 @max-[680px]/mail:pr-5"
+                className="active-filters flex flex-wrap items-center gap-1.5 pb-2 px-(--mail-gutter)"
                 aria-label="Active filters"
               >
                 {filterChips.map(([key, value]) => (
@@ -2322,9 +2343,8 @@ export function App() {
             {view !== 'drafts' && (
               <div
                 className={cn(
-                  'list-toolbar flex items-center gap-4 h-11.5 py-0 px-7 border-b border-solid border-b-border shrink-0',
-                  '@max-[900px]/mail:pl-5.5 @max-[900px]/mail:pr-5.5 @max-[680px]/mail:py-0 @max-[680px]/mail:px-5',
-                  '@max-[680px]/mail:gap-3.5',
+                  'list-toolbar flex h-10.5 shrink-0 items-center gap-4 border-b border-border-strong px-(--mail-gutter)',
+                  '@max-[900px]/mail:gap-3',
                 )}
               >
                 <Checkbox
@@ -2348,8 +2368,8 @@ export function App() {
                   className={cn(
                     'list-tabs flex gap-5 h-full [&_button]:bg-none [&_button]:bg-transparent [&_button]:border-0',
                     '[&_button]:border-b-2 [&_button]:border-solid [&_button]:border-b-transparent [&_button]:py-0',
-                    '[&_button]:px-[1px] [&_button]:text-[12px] [&_button]:text-muted [&_button:hover]:text-foreground',
-                    '[&_button.active]:text-foreground [&_button.active]:border-b-primary [&_button.active]:font-medium',
+                    '[&_button]:px-0.5 [&_button]:text-[12px] [&_button]:font-medium [&_button]:text-muted [&_button:hover]:text-foreground',
+                    '[&_button.active]:text-strong [&_button.active]:border-b-primary [&_button]:focus-visible:-outline-offset-2',
                     '@max-[440px]/mail:gap-4',
                   )}
                 >
@@ -2372,14 +2392,15 @@ export function App() {
                     Unread
                   </button>
                 </div>
-                <div className="list-toolbar-actions flex items-center gap-4.5 ml-auto [&>.button]:font-normal @max-[680px]/mail:gap-2.5">
+                <div className="list-toolbar-actions -mr-2 ml-auto">
                   <Button
                     variant="ghost"
                     size="small"
+                    className={cn('text-[12px]', hasFilters && 'bg-primary-tint text-primary')}
                     title={'Filter conversations' + (keys('filter') ? ' · ' + keys('filter') : '')}
                     onClick={() => setFilterOpen(true)}
                   >
-                    <SlidersHorizontal size={13} />
+                    <SlidersHorizontal size={15} />
                     Filter
                     {hasFilters && (
                       <span className="filter-dot bg-primary w-1.25 h-1.25 rounded-full" />
@@ -2561,7 +2582,7 @@ export function App() {
               <div
                 className={cn(
                   'connection-banner [&_button]:ml-auto [&_button]:border-0 [&_button]:bg-none [&_button]:bg-transparent',
-                  '[&_button]:text-primary py-2.25 px-7.5 text-[11px] flex items-center gap-2.25 text-secondary bg-primary-tint',
+                  '[&_button]:text-primary py-2.25 px-(--mail-gutter) text-[12px] flex items-center gap-2.25 text-secondary bg-primary-tint',
                 )}
               >
                 <WifiOff size={13} />
@@ -2574,14 +2595,13 @@ export function App() {
             {!!incomplete.length && view !== 'drafts' && !arrivingMail && (
               <div
                 className={cn(
-                  'indexing-notice flex flex-wrap items-center justify-between gap-[4px_14px] py-2 px-7 border-b border-solid',
-                  'border-b-border text-[11px] text-muted @max-[680px]/mail:pl-5 @max-[680px]/mail:pr-5',
+                  'indexing-notice flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 px-(--mail-gutter) py-2',
+                  'border-b border-border bg-primary/4 text-[11px] text-secondary [overflow-wrap:anywhere]',
                 )}
                 role="status"
               >
                 <span>
-                  Still indexing {incomplete.map((a) => a.name).join(' and ')} — older mail may be
-                  missing
+                  Indexing {incomplete.map((a) => a.name).join(' and ')} · Older mail may be missing
                 </span>
                 {incomplete.length === 1 && incomplete[0].indexing && (
                   <IndexingMeter indexing={incomplete[0].indexing} label="Indexed" />
@@ -2597,7 +2617,7 @@ export function App() {
                   notify={notify}
                 />
                 {!!pendingSendsHere.length && !!draftItems.length && (
-                  <h2 className="draft-section-label m-0 pt-4.5 pb-1.5 px-8 text-[11px] font-medium text-muted @max-[680px]/mail:pl-5 @max-[680px]/mail:pr-5">
+                  <h2 className="draft-section-label flex h-9 items-center border-y border-border bg-field px-(--mail-gutter) text-[12px] font-medium text-secondary">
                     Drafts
                   </h2>
                 )}
@@ -2644,145 +2664,48 @@ export function App() {
                   ))}
               </div>
             ) : !conversations.length && mail.isLoading ? (
-              <div
-                className={cn(
-                  'mail-list flex-1 overflow-auto min-h-0 outline-none [overflow-anchor:none] [scrollbar-gutter:stable] pb-4',
-                  'focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)] focus-visible:rounded-none [&:has(.selected)]:pb-22',
-                  '[&:has(.selected)_.row-selector_.checkbox]:opacity-100 [&:has(.selected)_.unread-dot]:opacity-0 list-skeleton',
-                  '[&_.skeleton-row:nth-child(n+6)]:opacity-60 [&_.skeleton-row:nth-child(n+8)]:opacity-30',
-                )}
-                aria-busy="true"
-                aria-label="Loading mail"
-              >
-                {Array.from({ length: 9 }, (_, i) => (
-                  <div
-                    className={cn(
-                      'mail-row flex items-center h-[var(--row-height)] py-0 pr-5 pl-7 gap-4 border-b border-solid border-b-border',
-                      'text-[13px] relative [&.unread]:bg-[color-mix(in_srgb,_var(--surface)_32%,_var(--bg))]',
-                      '[&.focused]:shadow-[inset_2px_0_var(--accent)] [&.focused]:bg-selected [&.selected]:bg-selected',
-                      '[&:hover_.row-selector_.checkbox]:opacity-100 [&.selected_.row-selector_.checkbox]:opacity-100',
-                      '[&:hover_.unread-dot]:opacity-0 [&.selected_.unread-dot]:opacity-0 [&:hover_.row-star]:opacity-100',
-                      '[&:focus-within_.row-star]:opacity-100 [&:hover_.row-quick-actions]:opacity-100',
-                      '[&:hover_.row-quick-actions]:pointer-events-auto [&:focus-within_.row-quick-actions]:opacity-100',
-                      '[&:focus-within_.row-quick-actions]:pointer-events-auto @max-[900px]/mail:gap-3 @max-[900px]/mail:pl-5.5',
-                      '@max-[900px]/mail:pr-3.5 @max-[680px]/mail:py-0 @max-[680px]/mail:pr-4 @max-[680px]/mail:pl-5',
-                      '@max-[680px]/mail:gap-3 @max-[680px]/mail:[.density-comfortable_&]:grid',
-                      '@max-[680px]/mail:[.density-comfortable_&]:grid-cols-[16px_minmax(0,_1fr)_auto]',
-                      '@max-[680px]/mail:[.density-comfortable_&]:grid-rows-[22px_20px]',
-                      '@max-[680px]/mail:[.density-comfortable_&]:gap-[2px_12px]',
-                      '@max-[680px]/mail:[.density-comfortable_&]:content-center skeleton-row cursor-default pointer-events-none',
-                      'hover:bg-none hover:bg-transparent [&>.skeleton-line:first-of-type]:shrink-0',
-                      '[&>.skeleton-line:first-of-type]:w-30 [&_.row-content]:gap-2.25',
-                      '[.density-compact_&_.skeleton-line.faint]:hidden',
-                    )}
-                    key={i}
-                  >
-                    <span
-                      className={cn(
-                        'row-selector relative w-4 shrink-0 h-6 flex items-center justify-center [&_.checkbox]:absolute',
-                        '[&_.checkbox]:opacity-0 [&:focus-within_.checkbox]:opacity-100 [&:focus-within_.unread-dot]:opacity-0',
-                        '@max-[680px]/mail:[.density-comfortable_&]:col-start-1 @max-[680px]/mail:[.density-comfortable_&]:row-start-1',
-                        '@max-[680px]/mail:[.density-comfortable_&]:row-end-3',
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        'skeleton-avatar block',
-                        'bg-[linear-gradient(_90deg,_var(--skeleton)_0%,_color-mix(in_srgb,_var(--skeleton)_45%,_transparent)_50%,_var(--skeleton)_100%_)]',
-                        '[background-size:200%_100%] animate-[shimmer_1.4s_ease-in-out_infinite] w-7 h-7 rounded-[7px] shrink-0 -mr-1.5',
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        'skeleton-line block h-2.5 rounded-sm',
-                        'bg-[linear-gradient(_90deg,_var(--skeleton)_0%,_color-mix(in_srgb,_var(--skeleton)_45%,_transparent)_50%,_var(--skeleton)_100%_)]',
-                        '[background-size:200%_100%] animate-[shimmer_1.4s_ease-in-out_infinite] [&.faint]:opacity-55',
-                      )}
-                      style={{ width: 120 + ((i * 37) % 50) }}
-                    />
-                    <span
-                      className={cn(
-                        'row-content flex-1 min-w-0 flex flex-col gap-[3px] overflow-hidden whitespace-nowrap',
-                        '[.density-compact_&]:flex-row [.density-compact_&]:gap-3 [.density-compact_&]:items-baseline',
-                        '@max-[680px]/mail:[.density-comfortable_&]:col-start-2 @max-[680px]/mail:[.density-comfortable_&]:col-end-4',
-                        '@max-[680px]/mail:[.density-comfortable_&]:row-start-2 @max-[680px]/mail:[.density-comfortable_&]:flex-row',
-                        '@max-[680px]/mail:[.density-comfortable_&]:gap-2.5 @max-[680px]/mail:[.density-comfortable_&]:items-baseline',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'skeleton-line block h-2.5 rounded-sm',
-                          'bg-[linear-gradient(_90deg,_var(--skeleton)_0%,_color-mix(in_srgb,_var(--skeleton)_45%,_transparent)_50%,_var(--skeleton)_100%_)]',
-                          '[background-size:200%_100%] animate-[shimmer_1.4s_ease-in-out_infinite] [&.faint]:opacity-55',
-                        )}
-                        style={{ width: 40 + ((i * 23) % 35) + '%' }}
-                      />
-                      <span
-                        className={cn(
-                          'skeleton-line block h-2.5 rounded-sm',
-                          'bg-[linear-gradient(_90deg,_var(--skeleton)_0%,_color-mix(in_srgb,_var(--skeleton)_45%,_transparent)_50%,_var(--skeleton)_100%_)]',
-                          '[background-size:200%_100%] animate-[shimmer_1.4s_ease-in-out_infinite] [&.faint]:opacity-55 faint',
-                        )}
-                        style={{ width: 55 + ((i * 17) % 30) + '%' }}
-                      />
-                    </span>
-                    <span
-                      className={cn(
-                        'skeleton-line block h-2.5 rounded-sm',
-                        'bg-[linear-gradient(_90deg,_var(--skeleton)_0%,_color-mix(in_srgb,_var(--skeleton)_45%,_transparent)_50%,_var(--skeleton)_100%_)]',
-                        '[background-size:200%_100%] animate-[shimmer_1.4s_ease-in-out_infinite] [&.faint]:opacity-55',
-                      )}
-                      style={{ width: 44 }}
-                    />
-                  </div>
-                ))}
-              </div>
+              <ConversationListSkeleton />
             ) : !conversations.length ? (
-              mail.isLoading ? (
-                <EmptyState icon={Mail} title="Loading mail">
-                  <Spinner />
-                </EmptyState>
-              ) : (
-                <EmptyState
-                  {...emptyListState(view, {
-                    searching: !!route.q || hasSearchFilters,
-                    unreadOnly: !!filters.unread,
-                    scope: narrowed ? title : undefined,
-                    syncing: arrivingMail
-                      ? { names: incomplete.map((a) => a.name), only: accounts.length === 1 }
-                      : undefined,
-                    keys,
-                  })}
-                >
-                  {arrivingMail && incomplete.length === 1 && !!incomplete[0].indexing?.total && (
-                    <span className="text-[11px] text-muted">
-                      <IndexingMeter indexing={incomplete[0].indexing} label="Indexed" />
+              <EmptyState
+                {...emptyListState(view, {
+                  searching: !!route.q || hasSearchFilters,
+                  unreadOnly: !!filters.unread,
+                  scope: narrowed ? title : undefined,
+                  syncing: arrivingMail
+                    ? { names: incomplete.map((a) => a.name), only: accounts.length === 1 }
+                    : undefined,
+                  keys,
+                })}
+              >
+                {arrivingMail && incomplete.length === 1 && !!incomplete[0].indexing?.total && (
+                  <span className="text-[11px] text-muted">
+                    <IndexingMeter indexing={incomplete[0].indexing} label="Indexed" />
+                  </span>
+                )}
+                {(hasSearchFilters || (!!route.q && wider)) && (
+                  <div className="empty-actions flex flex-wrap justify-center gap-2">
+                    {wider && <Button onClick={searchWider}>{wider.label}</Button>}
+                    {hasSearchFilters && (
+                      <Button onClick={() => setFilters({})}>Clear filters</Button>
+                    )}
+                  </div>
+                )}
+                {view === 'inbox' &&
+                  !route.q &&
+                  !hasFilters &&
+                  !arrivingMail &&
+                  keys('compose') && (
+                    <span className="empty-hint inline-flex items-center gap-2 text-[12px] text-faint">
+                      <ShortcutHint id="compose" /> Write a message
                     </span>
                   )}
-                  {(hasSearchFilters || (!!route.q && wider)) && (
-                    <div className="empty-actions flex flex-wrap justify-center gap-2">
-                      {wider && <Button onClick={searchWider}>{wider.label}</Button>}
-                      {hasSearchFilters && (
-                        <Button onClick={() => setFilters({})}>Clear filters</Button>
-                      )}
-                    </div>
-                  )}
-                  {view === 'inbox' &&
-                    !route.q &&
-                    !hasFilters &&
-                    !arrivingMail &&
-                    keys('compose') && (
-                      <span className="empty-hint inline-flex items-center gap-2 text-[12px] text-faint">
-                        <ShortcutHint id="compose" /> Write a message
-                      </span>
-                    )}
-                </EmptyState>
-              )
+              </EmptyState>
             ) : (
               <ConversationList
                 conversations={conversations}
                 accounts={accounts}
                 queryId={queryId}
+                showAccount={!account}
                 total={total}
                 density={density}
                 selected={selected}
@@ -2810,10 +2733,8 @@ export function App() {
             )}
             <footer
               className={cn(
-                'list-footer flex items-center justify-between border-t border-solid border-t-border min-h-8.25 py-0 px-6',
-                'text-muted text-[10px] gap-4 [&>span]:flex [&>span]:items-center [&>span]:gap-1.5 [&_kbd]:h-4.25',
-                '[&_kbd]:min-w-4.25 [&_kbd]:py-0 [&_kbd]:px-[3px] [&_kbd]:text-[9px] @max-[900px]/mail:py-0',
-                '@max-[900px]/mail:px-5',
+                'list-footer flex min-h-9 shrink-0 items-center justify-between gap-4 border-t border-border-strong px-(--mail-gutter)',
+                'text-[11px] text-muted [&>span]:flex [&>span]:items-center [&>span]:gap-2',
               )}
             >
               <span role="status">
@@ -2826,7 +2747,7 @@ export function App() {
                   <>
                     <span
                       className={cn(
-                        'connection-dot w-1.25 h-1.25 rounded-full bg-success inline-block shrink-0',
+                        'connection-dot size-1.5 rounded-full bg-success inline-block shrink-0',
                         accounts.some((a) => a.status !== 'connected') &&
                           'connection-pending bg-danger',
                       )}
@@ -2841,21 +2762,23 @@ export function App() {
                 )}
               </span>
               <button
-                className={cn(
-                  'footer-shortcuts flex items-center gap-1.5 bg-none bg-transparent border-0 text-muted text-[10px] py-1 px-0',
-                  'hover:text-foreground [&>span:not(.shortcut-keys)]:mr-2.25 @max-[900px]/mail:[&_span]:hidden',
-                  '@max-[440px]/mail:[&>.shortcut-keys:not(.footer-help-keys)]:hidden',
-                )}
+                className="footer-shortcuts flex min-w-0 items-center gap-4 py-1 hover:text-foreground [&>span]:items-center [&>span]:gap-1.5"
                 onClick={() => setHelp(true)}
                 aria-label="Show keyboard shortcuts"
               >
-                <ShortcutHint id="next" />
-                <ShortcutHint id="previous" />
-                <span>Navigate</span>
-                <ShortcutHint id="open" />
-                <span>Open</span>
-                <ShortcutHint id="shortcuts" className="footer-help-keys" />
-                <span>Shortcuts</span>
+                <span className="flex @max-[800px]/mail:hidden">
+                  <ShortcutHint id="next" />
+                  <ShortcutHint id="previous" />
+                  Navigate
+                </span>
+                <span className="flex @max-[800px]/mail:hidden">
+                  <ShortcutHint id="open" />
+                  Open
+                </span>
+                <span className="flex">
+                  <ShortcutHint id="shortcuts" />
+                  Shortcuts
+                </span>
               </button>
             </footer>
           </>

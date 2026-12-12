@@ -112,22 +112,17 @@ export function CommandPalette({
       }}
       title="Search & commands"
       className={cn(
-        'command-modal p-0 w-152.5 [&>.modal-heading]:absolute [&>.modal-heading]:w-[1px] [&>.modal-heading]:h-[1px]',
-        '[&>.modal-heading]:overflow-hidden [&>.modal-heading]:[clip-path:inset(50%)] [&>.modal-heading_.button]:hidden',
+        'command-modal p-0 w-152.5 [&>.modal-heading]:sr-only [&>.modal-heading_.button]:hidden',
+        '[&_kbd]:h-5 [&_kbd]:min-w-5 [&_kbd]:bg-background [&_kbd]:text-secondary [&_kbd]:text-[11px]',
         'top-[min(16vh,_140px)] transform-[translate(-50%,_0)]',
         'data-starting-style:transform-[translate(-50%,_-6px)_scale(0.985)]',
         'data-ending-style:transform-[translate(-50%,_-6px)_scale(0.985)]',
       )}
     >
-      <div
-        className={cn(
-          'command-input flex gap-3.25 items-center py-4.5 px-5.25 border-b border-solid border-b-border-strong text-muted',
-          '[&_input]:border-0 [&_input]:py-[3px] [&_input]:px-0 [&_input]:bg-none [&_input]:bg-transparent',
-          '[&_input]:text-[14px] [&_input:focus-visible]:outline-none',
-        )}
-      >
-        <Search size={18} />
+      <div className="command-input flex h-15 items-center gap-3 border-b border-border-strong pl-5 pr-4 text-muted has-[:focus-visible]:text-primary">
+        <Search size={19} className="shrink-0" aria-hidden />
         <input
+          className="min-w-0 flex-1 border-0 bg-transparent px-0 text-[15px] text-strong caret-primary focus-visible:outline-none"
           autoFocus
           placeholder="Type a command or search your mail…"
           value={value}
@@ -161,7 +156,7 @@ export function CommandPalette({
           }}
         />
         <button
-          className="command-dismiss border-0 bg-none bg-transparent p-0"
+          className="command-dismiss grid min-h-8 min-w-8 place-items-center rounded-md px-1 hover:bg-hover focus-visible:outline-offset-0"
           onClick={onClose}
           aria-label="Close search"
         >
@@ -169,16 +164,7 @@ export function CommandPalette({
         </button>
       </div>
       <div
-        className={cn(
-          'command-results p-2.25 max-h-[min(430px,_calc(100vh_-_260px))] overflow-auto [&_button]:w-full [&_button]:flex',
-          '[&_button]:items-center [&_button]:bg-none [&_button]:bg-transparent [&_button]:border-0 [&_button]:rounded-md',
-          '[&_button]:text-secondary [&_button]:text-left [&_button.active]:bg-hover [&_button.active]:text-foreground',
-          '[&_button:hover]:bg-hover [&_button:hover]:text-foreground [&_button.active_svg]:text-primary',
-          '[&_button]:text-[13px] pt-1 pb-2 px-2 [&_button]:gap-2.75 [&_button]:py-1.75 [&_button]:px-2.5',
-          '[&_button.active_.command-icon]:text-strong [&_button.active_.command-icon]:border-foreground/22',
-          '[&_button.unavailable_.command-text>:first-child]:opacity-55 [&_button.unavailable_.command-icon]:opacity-55',
-          '[&_button.unavailable_.command-keys]:opacity-55',
-        )}
+        className="command-results max-h-[min(430px,_calc(100vh_-_260px))] overflow-y-auto scroll-py-2 p-2"
         id={listId}
         role="listbox"
         aria-label="Commands and mail search"
@@ -188,7 +174,7 @@ export function CommandPalette({
           <Fragment key={c.id}>
             {(query ? i === 0 && c.id !== 'search' : options[i - 1]?.group !== c.group) && (
               <div
-                className="command-label text-[11px] text-muted pt-3 pb-1.25 px-3"
+                className="command-label px-3 pt-3 pb-1.5 text-[11px] font-medium text-muted first:pt-1.5"
                 role="presentation"
               >
                 {query ? 'Best matches' : c.group}
@@ -196,7 +182,7 @@ export function CommandPalette({
             )}
             {query && c.id === 'search' && i > 0 && (
               <div
-                className="command-label text-[11px] text-muted pt-3 pb-1.25 px-3"
+                className="command-label px-3 pt-3 pb-1.5 text-[11px] font-medium text-muted"
                 role="presentation"
               >
                 Mail
@@ -208,36 +194,57 @@ export function CommandPalette({
               aria-selected={activeIndex === i}
               aria-disabled={c.disabled || undefined}
               tabIndex={-1}
-              className={cn(activeIndex === i && 'active', c.disabled && 'unavailable')}
+              className={cn(
+                'relative flex min-h-9.5 w-full items-center gap-2.75 rounded-[7px] px-3 py-1.75 text-left text-[13px]',
+                activeIndex === i
+                  ? 'active bg-primary/12 text-strong before:absolute before:left-1 before:h-4 before:w-0.5 before:rounded-full before:bg-primary'
+                  : 'text-foreground hover:bg-hover hover:text-strong',
+                c.disabled && 'unavailable text-muted [&_.command-keys]:opacity-60',
+              )}
               onMouseMove={() => activeIndex !== i && setIndex(i)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => run(i)}
             >
               <span
                 className={cn(
-                  'command-icon grid place-items-center border border-solid border-border-strong rounded-md bg-surface w-6.5 h-6.5',
-                  'text-muted [&:has(>_.account-mark)]:border-0 [&:has(>_.account-mark)]:bg-none',
-                  '[&:has(>_.account-mark)]:bg-transparent',
+                  'command-icon grid size-5 shrink-0 place-items-center',
+                  activeIndex === i && !c.disabled ? 'text-primary' : 'text-muted',
                 )}
+                aria-hidden
               >
-                {c.account ? <AccountMark account={c.account} size={26} /> : <c.icon size={15} />}
+                {c.account ? <AccountMark account={c.account} size={20} /> : <c.icon size={17} />}
               </span>
-              <span className="command-text flex-1 overflow-hidden text-ellipsis whitespace-nowrap min-w-0">
-                {c.label}
+              <span className="command-text min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <span
+                  className={cn('line-clamp-2', activeIndex === i && 'font-medium')}
+                  title={c.label}
+                >
+                  {c.label}
+                </span>
+                {c.account && c.account.email !== c.label && (
+                  <small className="block text-[12px] text-muted">{c.account.email}</small>
+                )}
                 {c.description && (
-                  <small className="command-description block mt-[2px] text-[11px] text-muted whitespace-normal">
+                  <small className="command-description mt-0.5 block text-[12px] text-secondary">
                     {c.description}
                   </small>
                 )}
               </span>
               {query && c.id !== 'search' && (
-                <span className="command-group text-[11px] text-faint">{c.group}</span>
+                <span className="command-group shrink-0 text-[11px] text-muted">{c.group}</span>
               )}
-              {c.checked && <Check size={14} className="command-check text-primary" />}
+              {c.checked && (
+                <Check
+                  size={15}
+                  className="command-check text-primary"
+                  aria-label="Current"
+                  role="img"
+                />
+              )}
               {c.key && (
-                <span className="command-keys flex gap-[3px]">
-                  {c.key.split(' ').map((k) => (
-                    <kbd key={k}>{k}</kbd>
+                <span className="command-keys flex max-w-[42%] flex-wrap justify-end gap-[3px]">
+                  {c.key.split(' ').map((k, index) => (
+                    <kbd key={index}>{k}</kbd>
                   ))}
                 </span>
               )}
@@ -250,18 +257,20 @@ export function CommandPalette({
           </div>
         )}
       </div>
-      <div className="command-footer border-t border-solid border-t-border py-3 px-5.25 flex gap-2 items-center text-[11px] text-muted">
-        <kbd>
-          <ArrowUp size={11} />
-        </kbd>
-        <kbd>
-          <ArrowDown size={11} />
-        </kbd>{' '}
-        Navigate
-        <span className="command-enter flex items-center gap-1.75 ml-3">
+      <div className="command-footer flex items-center gap-4 border-t border-border-strong bg-background/60 px-5 py-2.75 text-[12px] text-muted">
+        <span className="flex items-center gap-1">
           <kbd>
-            <CornerDownLeft size={11} />
-          </kbd>{' '}
+            <ArrowUp size={12} />
+          </kbd>
+          <kbd className="mr-1">
+            <ArrowDown size={12} />
+          </kbd>
+          Navigate
+        </span>
+        <span className="command-enter flex items-center gap-2">
+          <kbd>
+            <CornerDownLeft size={12} />
+          </kbd>
           Run
         </span>
         <Wordmark className="command-footer-brand ml-auto text-faint" height={12} />

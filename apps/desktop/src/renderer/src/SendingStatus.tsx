@@ -24,7 +24,11 @@ const copyState = {
 } as const
 
 /** What happened to a send, in words, and how much it needs the user. */
-function describe(s: SubmissionSummary): { state: string; detail: string; tone: string } {
+function describe(s: SubmissionSummary): {
+  state: string
+  detail: string
+  tone: 'attention' | 'quiet'
+} {
   if (s.state === 'unsent')
     return {
       state: 'Not sent',
@@ -156,7 +160,7 @@ export function SubmissionList({
           >
             {label('check', 'Check again')}
           </Button>
-          <Button size="small" disabled={!!busy} onClick={() => setReplace(s)}>
+          <Button size="small" variant="ghost" disabled={!!busy} onClick={() => setReplace(s)}>
             Send a replacement…
           </Button>
           {dismissButton}
@@ -209,12 +213,9 @@ export function SubmissionList({
     )
   }
   return (
-    <section
-      className="submissions border-b border-solid border-b-border pb-1.5"
-      aria-labelledby="submissions-title"
-    >
+    <section className="submissions" aria-labelledby="submissions-title">
       <h2
-        className="draft-section-label m-0 pt-4.5 pb-1.5 px-8 text-[11px] font-medium text-muted @max-[680px]/mail:pl-5 @max-[680px]/mail:pr-5"
+        className="draft-section-label flex h-9 items-center border-y border-border bg-field px-(--mail-gutter) text-[12px] font-medium text-secondary"
         id="submissions-title"
       >
         Needs attention
@@ -222,17 +223,19 @@ export function SubmissionList({
       {submissions.map((s) => {
         const account = accounts.find((a) => a.id === s.accountId)
         const text = describe(s)
+        const attention = text.tone === 'attention'
         return (
           <div
-            className={cn(
-              'submission flex gap-4 items-start py-3.5 px-8 [&+.submission]:border-t [&+.submission]:border-solid',
-              '[&+.submission]:border-t-border [&_time]:shrink-0 [&_time]:text-[11px] [&_time]:text-muted',
-              '@max-[680px]/mail:pl-5 @max-[680px]/mail:pr-5 submission-',
-              text.tone,
-            )}
+            className="submission flex items-start gap-4 border-border px-(--mail-gutter) py-3.5 [&+.submission]:border-t @max-[900px]/mail:gap-3"
             key={s.draftId}
           >
-            <span className="submission-icon flex mt-[1px] text-muted" aria-hidden="true">
+            <span
+              className={cn(
+                'submission-icon mt-0.5 grid w-4 shrink-0 place-items-center',
+                attention ? 'text-draft' : 'text-muted',
+              )}
+              aria-hidden="true"
+            >
               {s.state === 'uncertain' || s.state === 'unsent' ? (
                 <AlertCircle size={16} />
               ) : s.state === 'partial' ? (
@@ -243,30 +246,51 @@ export function SubmissionList({
                 <Check size={16} />
               )}
             </span>
-            <div className="submission-text [&_strong]:block [&_strong]:text-[13px] [&_strong]:font-medium [&_strong]:text-foreground flex-1 min-w-0">
-              <strong>{s.subject || '(No subject)'}</strong>
-              <span className="submission-state flex flex-wrap items-center gap-[4px_12px] mt-[3px] text-[12px] text-secondary">
-                {text.state}
+            <div className="submission-text min-w-0 flex-1">
+              <div className="flex items-start gap-4 @max-[680px]/mail:gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <strong className="text-[13px] font-[550] leading-5 text-strong [overflow-wrap:anywhere]">
+                    {s.subject || '(No subject)'}
+                  </strong>
+                  <span
+                    className={cn(
+                      'submission-state rounded-xs px-1.5 text-[11px] font-medium leading-5',
+                      attention ? 'bg-draft/10 text-draft' : 'bg-strong/5 text-secondary',
+                    )}
+                  >
+                    {text.state}
+                  </span>
+                </div>
                 {account && (
-                  <span className="submission-account inline-flex items-center gap-1.5 text-[11px] text-muted">
-                    <AccountMark account={account} size={14} />
-                    {account.name}
+                  <span
+                    className="submission-account inline-flex max-w-[25%] items-center gap-1.5 text-[12px] leading-5 text-muted"
+                    title={account.name + ' · ' + account.email}
+                  >
+                    <AccountMark account={account} size={16} />
+                    <span className="truncate">{account.name}</span>
                   </span>
                 )}
-              </span>
-              <span className="submission-detail [overflow-wrap:anywhere] block mt-1 max-w-140 text-[11px] leading-[1.6] text-muted">
+                <time
+                  className="shrink-0 text-[12px] leading-5 text-muted tabular-nums"
+                  dateTime={s.at}
+                  title={new Date(s.at).toLocaleString()}
+                >
+                  {shortDate(s.at)}
+                </time>
+              </div>
+              <p className="submission-detail mt-1 max-w-[90ch] text-[12px] leading-[1.6] text-secondary [overflow-wrap:anywhere]">
                 {text.detail}
-              </span>
-              <div className="submission-actions flex flex-wrap gap-1.5 mt-2.5">{actions(s)}</div>
+              </p>
+              <div className="submission-actions mt-2.5 flex flex-wrap gap-1.5 [&>.button]:min-h-7 [&>.button]:text-[12px]">
+                {actions(s)}
+              </div>
             </div>
-            <time dateTime={s.at} title={new Date(s.at).toLocaleString()}>
-              {shortDate(s.at)}
-            </time>
           </div>
         )
       })}
       <Modal
         open={!!replace}
+        className="[overflow-wrap:anywhere]"
         onOpenChange={(open) => {
           if (!open) setReplace(undefined)
         }}
@@ -305,6 +329,7 @@ export function SubmissionList({
       </Modal>
       <Modal
         open={!!dismiss}
+        className="[overflow-wrap:anywhere]"
         onOpenChange={(open) => {
           if (!open) setDismiss(undefined)
         }}

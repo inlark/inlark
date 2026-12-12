@@ -9,6 +9,9 @@ import Placeholder from '@tiptap/extension-placeholder'
 import {
   X,
   Send,
+  SquarePen,
+  Reply,
+  Forward,
   Paperclip,
   Bold,
   Italic,
@@ -36,7 +39,8 @@ import { api, isDemo } from './api'
 import { sendLimitWarning } from './send-limit'
 import { localSaveDraft, localDeleteDraft } from './cache'
 import { sentMessage, undoSendDelay } from './held-sends'
-import { RecipientField, type ChipSecurity } from './RecipientField'
+import { AccountMark } from './AccountMark'
+import { composeField, RecipientField, type ChipSecurity } from './RecipientField'
 import { recipientProblems, useEncryption } from './encryption-ui'
 import { ContactKeyDialog, keysChanged, useUnlock } from './encryption-actions'
 import { ProtectionBar, ProtectionMenu, type Protection } from './ComposerProtection'
@@ -57,6 +61,10 @@ const senderKey = (accountId: string, identityId: string) => JSON.stringify([acc
 /** The editor's own formatting keys, which follow the platform (⌘ on macOS, Ctrl elsewhere). */
 const boldKeys = bindingText(['Mod+B'])
 const italicKeys = bindingText(['Mod+I'])
+const composeWarning = cn(
+  'compose-warning flex shrink-0 items-center gap-2 bg-danger/8 px-6 py-2.5 text-[12px] text-danger',
+  '[overflow-wrap:anywhere] [&>span]:flex-1 [&>.button]:shrink-0 [&>svg]:shrink-0',
+)
 
 /** What went wrong with a draft, in terms of what the user can do next. */
 function draftProblem(draft: Draft): { text: string; detail?: string } | undefined {
@@ -624,7 +632,7 @@ export function Composer({
       {name === 'to' && !showCc && (
         <button
           type="button"
-          className="compose-cc-toggle"
+          className="compose-cc-toggle shrink-0 rounded-md px-2 py-1 text-[12px] text-secondary hover:bg-hover hover:text-strong"
           title={keys('showCc')}
           disabled={locked}
           onClick={(event) => {
@@ -637,6 +645,19 @@ export function Composer({
       )}
     </RecipientField>
   )
+  const { title, icon: ComposeIcon } = initial.replyThreadId
+    ? { title: 'Reply', icon: Reply }
+    : /^fwd:/i.test(initial.subject)
+      ? { title: 'Forward', icon: Forward }
+      : { title: 'New message', icon: SquarePen }
+  const saving = sending || state === 'Saving…'
+  const saved = state === 'Saved on this device' || state === 'All changes saved'
+  const draftStatus = sending
+    ? draft.status === 'uncertain'
+      ? 'Checking delivery…'
+      : 'Sending…'
+    : state
+  const senderAddress = identity?.email ?? (senderMissing ? '' : account.email)
   return (
     <Dialog.Root
       open
@@ -651,7 +672,7 @@ export function Composer({
           className={cn(
             'composer fixed right-6 bottom-6 w-[min(660px,_calc(100vw_-_48px))]',
             'h-[min(700px,_calc(100vh_-_48px_-_var(--titlebar-height)))]',
-            'bg-surface border border-solid border-border-strong rounded-2xl shadow-popup z-71 flex flex-col overflow-hidden',
+            'bg-surface border border-solid border-border-strong rounded-2xl shadow-popup z-71 flex flex-col overflow-y-auto',
             'transition-[opacity,transform,filter] duration-160 ease-[ease] data-starting-style:opacity-0',
             'data-nested-dialog-open:brightness-[0.62]',
             'data-starting-style:transform-[translateY(10px)_scale(0.99)] data-ending-style:opacity-0',
@@ -666,47 +687,41 @@ export function Composer({
           }
         >
           <Dialog.Title className="sr-only">Compose email</Dialog.Title>
-          <div
-            className={cn(
-              'compose-heading [&>span]:text-[12px] [&>span]:font-medium [&>div]:flex [&>div]:items-center [&>div]:gap-1.25',
-              'flex items-center justify-between h-12 py-0 pr-4.25 pl-6 bg-raised border-b border-solid border-b-border',
-              'shrink-0',
-            )}
-          >
-            <span>
-              <span className="compose-dot w-1.25 h-1.25 rounded-full inline-block bg-primary mr-1.5" />{' '}
-              {initial.replyThreadId
-                ? 'Reply'
-                : /^fwd:/i.test(initial.subject)
-                  ? 'Forward'
-                  : 'New message'}
+          <div className="compose-heading flex h-12 shrink-0 items-center justify-between gap-5 border-b border-border bg-raised pl-6 pr-4 light:bg-sidebar">
+            <span className="flex shrink-0 items-center gap-2.5 text-[14px] font-[550] tracking-[-0.2px] text-strong">
+              <ComposeIcon size={17} className="text-primary" aria-hidden />
+              {title}
             </span>
-            <div>
+            <div className="flex min-w-0 items-center gap-1">
               <span
-                className="draft-state flex items-center gap-1.25 text-muted text-[11px] mr-3"
+                className={cn(
+                  'draft-state mr-2 flex min-w-0 items-center gap-1.5 text-[12px] text-muted [&>svg]:shrink-0',
+                  !saving &&
+                    !saved &&
+                    state !== 'Not saved' &&
+                    (state.startsWith('Saved locally') ? 'text-draft' : 'text-danger'),
+                )}
                 role="status"
               >
-                {sending || state === 'Saving…' ? (
-                  <Spinner size={11} />
+                {saving ? (
+                  <Spinner size={13} />
                 ) : state === 'Not saved' ? (
-                  <FileText size={11} />
-                ) : state.startsWith('Sav') || state === 'All changes saved' ? (
-                  <Check size={11} />
+                  <FileText size={13} />
+                ) : saved ? (
+                  <Check size={13} className="text-success" />
                 ) : (
-                  <AlertCircle size={11} />
-                )}{' '}
-                {sending
-                  ? draft.status === 'uncertain'
-                    ? 'Checking delivery…'
-                    : 'Sending…'
-                  : state}
+                  <AlertCircle size={13} />
+                )}
+                <span className="truncate" title={draftStatus}>
+                  {draftStatus}
+                </span>
               </span>
               <IconButton
                 label={expanded ? 'Restore composer size' : 'Expand composer'}
                 shortcut={keys('expandComposer')}
                 onClick={() => setExpanded(!expanded)}
               >
-                <ArrowUpRight size={14} />
+                <ArrowUpRight size={16} className={cn(expanded && 'rotate-180')} />
               </IconButton>
               <Dialog.Close
                 render={
@@ -723,39 +738,34 @@ export function Composer({
               </Dialog.Close>
             </div>
           </div>
-          <div className="compose-addresses py-1.25 px-6 shrink-0">
-            <div
-              className={cn(
-                'compose-field flex items-center min-h-10.5 border-b border-solid border-b-border gap-2.75 [&>label]:w-10.75',
-                '[&>label]:shrink-0 [&>label]:text-[11px] [&>label]:text-muted [&>span]:w-10.75 [&>span]:shrink-0',
-                '[&>span]:text-[11px] [&>span]:text-muted [&_input]:flex-1 [&_input]:border-0 [&_input]:py-1.75 [&_input]:px-0',
-                '[&_input]:bg-none [&_input]:bg-transparent [&_input]:text-[12px] [&_input]:min-w-0 [&>.select-trigger]:flex-1',
-                '[&>.select-trigger]:h-8 [&>.select-trigger]:py-0 [&>.select-trigger]:pr-1 [&>.select-trigger]:pl-0',
-                '[&>.select-trigger]:border-0 [&>.select-trigger]:bg-none [&>.select-trigger]:bg-transparent',
-                '[&>.select-trigger]:text-foreground [&>.select-trigger]:text-[12px] [&>.select-trigger]:whitespace-normal',
-                '[&>.select-trigger:hover:not([data-disabled])]:bg-none',
-                '[&>.select-trigger:hover:not([data-disabled])]:bg-transparent [&>button]:text-[11px] [&>button]:bg-none',
-                '[&>button]:bg-transparent [&>button]:border-0 [&>button]:text-muted [&>button]:whitespace-nowrap',
-                '[&_.subject-input]:font-medium [&_input:focus-visible]:outline-none',
-                '[&>.select-trigger:focus-visible]:outline-none focus-within:border-b-primary-solid',
-                '[&>.compose-cc-toggle]:self-start [&>.compose-cc-toggle]:mt-2.25 [&>.compose-cc-toggle]:py-0',
-                '[&>.compose-cc-toggle]:px-[2px] [&>.compose-cc-toggle:hover]:text-foreground',
-              )}
-            >
+          <div className="compose-addresses shrink-0 px-6 pt-0.5">
+            <div className={composeField}>
               <label htmlFor="compose-from">From</label>
-              <Select
-                id="compose-from"
-                value={senderKey(draft.accountId, draft.identityId)}
-                disabled={locked}
-                options={fromOptions}
-                onValueChange={(value) => {
-                  const [accountId, identityId] = JSON.parse(value) as [string, string]
-                  if (accountId !== draft.accountId)
-                    return void selectAccount(accountId, identityId)
-                  const identity = identities?.data?.find((i) => i.id === identityId)
-                  if (identity) selectIdentity(identity)
-                }}
-              />
+              <div className="relative min-w-0 flex-1" title={senderAddress}>
+                <Select
+                  id="compose-from"
+                  className={cn(
+                    'h-8 border-0 bg-transparent pl-6 pr-1 text-[13px] [&:hover:not([data-disabled])]:bg-hover',
+                    senderMissing && 'pl-0 text-danger',
+                  )}
+                  value={senderKey(draft.accountId, draft.identityId)}
+                  disabled={locked}
+                  options={fromOptions}
+                  onValueChange={(value) => {
+                    const [accountId, identityId] = JSON.parse(value) as [string, string]
+                    if (accountId !== draft.accountId)
+                      return void selectAccount(accountId, identityId)
+                    const identity = identities?.data?.find((i) => i.id === identityId)
+                    if (identity) selectIdentity(identity)
+                  }}
+                />
+                {!senderMissing && (
+                  <AccountMark
+                    account={account}
+                    className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2"
+                  />
+                )}
+              </div>
             </div>
             {addressField('to', 'To')}
             {showCc && (
@@ -766,30 +776,13 @@ export function Composer({
             )}
             <form.Field name="subject">
               {(field) => (
-                <div
-                  className={cn(
-                    'compose-field flex items-center min-h-10.5 border-b border-solid border-b-border gap-2.75 [&>label]:w-10.75',
-                    '[&>label]:shrink-0 [&>label]:text-[11px] [&>label]:text-muted [&>span]:w-10.75 [&>span]:shrink-0',
-                    '[&>span]:text-[11px] [&>span]:text-muted [&_input]:flex-1 [&_input]:border-0 [&_input]:py-1.75 [&_input]:px-0',
-                    '[&_input]:bg-none [&_input]:bg-transparent [&_input]:text-[12px] [&_input]:min-w-0 [&>.select-trigger]:flex-1',
-                    '[&>.select-trigger]:h-8 [&>.select-trigger]:py-0 [&>.select-trigger]:pr-1 [&>.select-trigger]:pl-0',
-                    '[&>.select-trigger]:border-0 [&>.select-trigger]:bg-none [&>.select-trigger]:bg-transparent',
-                    '[&>.select-trigger]:text-foreground [&>.select-trigger]:text-[12px] [&>.select-trigger]:whitespace-normal',
-                    '[&>.select-trigger:hover:not([data-disabled])]:bg-none',
-                    '[&>.select-trigger:hover:not([data-disabled])]:bg-transparent [&>button]:text-[11px] [&>button]:bg-none',
-                    '[&>button]:bg-transparent [&>button]:border-0 [&>button]:text-muted [&>button]:whitespace-nowrap',
-                    '[&_.subject-input]:font-medium [&_input:focus-visible]:outline-none',
-                    '[&>.select-trigger:focus-visible]:outline-none focus-within:border-b-primary-solid',
-                    '[&>.compose-cc-toggle]:self-start [&>.compose-cc-toggle]:mt-2.25 [&>.compose-cc-toggle]:py-0',
-                    '[&>.compose-cc-toggle]:px-[2px] [&>.compose-cc-toggle:hover]:text-foreground compose-subject',
-                  )}
-                >
+                <div className={cn(composeField, 'compose-subject')}>
                   <label htmlFor="compose-subject">Subject</label>
                   <input
+                    className="min-w-0 flex-1 py-1.75 text-[14px] font-medium text-strong"
                     disabled={locked}
                     id="compose-subject"
                     value={field.state.value}
-                    placeholder="Subject"
                     onChange={(e) => {
                       field.handleChange(e.target.value)
                       update({ subject: e.target.value })
@@ -856,23 +849,25 @@ export function Composer({
               </Button>
             </div>
           </Modal>
-          <div className="compose-body flex-1 overflow-auto py-5 px-6 min-h-0">
+          <div className="compose-body min-h-24 flex-1 overflow-auto px-6 py-5">
             <EditorContent editor={editor} />
             {draft.attachments.length > 0 && (
               <div className="compose-attachments flex gap-1.75 flex-wrap mt-3.75">
                 {draft.attachments.map((a) => (
                   <div
                     className={cn(
-                      'compose-attachment [&_small]:text-muted [&_button]:border-0 [&_button]:bg-none [&_button]:bg-transparent',
-                      '[&_button]:p-0 [&_button]:text-muted flex gap-1.75 items-center py-1.75 px-2.25 border border-solid',
-                      'border-border-strong rounded-md text-[11px]',
+                      'compose-attachment flex max-w-full items-center gap-2 rounded-lg border border-border-strong bg-field',
+                      'py-1.5 pl-2.5 pr-1.5 text-[12px]',
                     )}
                     key={a.id}
                   >
-                    <FileText size={14} />
-                    <span>{a.name}</span>
-                    <small>{formatBytes(a.size)}</small>
+                    <FileText size={15} className="shrink-0 text-primary" />
+                    <span className="truncate" title={a.name}>
+                      {a.name}
+                    </span>
+                    <small className="shrink-0 text-[11px] text-muted">{formatBytes(a.size)}</small>
                     <button
+                      className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-hover hover:text-strong"
                       disabled={locked}
                       aria-label={'Remove ' + a.name}
                       onClick={() =>
@@ -891,15 +886,12 @@ export function Composer({
             )}
           </div>
           {problem && draft.status !== 'uncertain' && (
-            <div
-              className="compose-warning [&_span]:flex-1 [&_.button]:shrink-0 flex items-center gap-2 py-2.5 px-5.5 text-[11px] text-danger bg-danger/8"
-              role="status"
-            >
+            <div className={composeWarning} role="status">
               <AlertCircle size={15} />
               <span>
                 {problem.text}
                 {problem.detail && problem.detail !== problem.text && (
-                  <small className="compose-warning-detail block mt-[2px] text-muted">
+                  <small className="compose-warning-detail block mt-[2px] text-[11px] text-muted">
                     {problem.detail}
                   </small>
                 )}
@@ -927,14 +919,14 @@ export function Composer({
             </div>
           )}
           {draft.status === 'uncertain' && (
-            <div className="compose-warning [&_span]:flex-1 [&_.button]:shrink-0 flex items-center gap-2 py-2.5 px-5.5 text-[11px] text-danger bg-danger/8">
+            <div className={composeWarning}>
               <AlertCircle size={15} />
               The server may have accepted this message. Check delivery to avoid sending it twice.
             </div>
           )}
           {tooLarge && !problem && draft.status !== 'uncertain' && (
             <div
-              className="compose-warning [&_span]:flex-1 flex items-start gap-2 py-2.5 px-5.5 text-[11px] leading-[1.6] text-danger bg-danger/8 [&_svg]:shrink-0 [&_svg]:mt-[1px]"
+              className={cn(composeWarning, 'items-start leading-[1.6] [&>svg]:mt-[1px]')}
               role="status"
             >
               <AlertCircle size={15} />
@@ -943,10 +935,8 @@ export function Composer({
           )}
           <fieldset
             className={cn(
-              'compose-format flex gap-1.25 items-center py-1.75 px-4.5 border-t border-solid border-t-border',
-              '[&:is(fieldset)]:m-0 [&:is(fieldset)]:min-w-0 [&:is(fieldset)]:border-l-0 [&:is(fieldset)]:border-r-0',
-              '[&:is(fieldset)]:border-b-0 [&:is(fieldset):disabled]:opacity-50 m-0 border-r-0 border-l-0 border-b-0 min-w-0',
-              '[&_.active-format]:bg-primary-tint [&_.active-format]:text-primary',
+              'compose-format flex min-w-0 shrink-0 items-center gap-1 border-t border-border px-4.5 py-2 disabled:opacity-50',
+              '[&_.button-icon]:size-8 [&_.button-icon[aria-pressed=true]]:bg-selected [&_.button-icon[aria-pressed=true]]:text-primary',
             )}
             disabled={locked}
           >
@@ -954,31 +944,27 @@ export function Composer({
               label="Bold"
               shortcut={boldKeys}
               onClick={() => editor?.chain().focus().toggleBold().run()}
-              className={cn(formatting?.bold && 'active-format bg-hover text-primary')}
               aria-pressed={formatting?.bold || false}
             >
-              <Bold size={14} />
+              <Bold size={16} />
             </IconButton>
             <IconButton
               label="Italic"
-              className={cn(formatting?.italic && 'active-format bg-hover text-primary')}
               aria-pressed={formatting?.italic || false}
               shortcut={italicKeys}
               onClick={() => editor?.chain().focus().toggleItalic().run()}
             >
-              <Italic size={14} />
+              <Italic size={16} />
             </IconButton>
             <IconButton
               label="Bulleted list"
-              className={cn(formatting?.bulletList && 'active-format bg-hover text-primary')}
               aria-pressed={formatting?.bulletList || false}
               onClick={() => editor?.chain().focus().toggleBulletList().run()}
             >
-              <BulletList size={15} />
+              <BulletList size={17} />
             </IconButton>
             <IconButton
               label={formatting?.link ? 'Edit link' : 'Add link'}
-              className={cn(formatting?.link && 'active-format bg-hover text-primary')}
               aria-pressed={formatting?.link || false}
               onClick={() => {
                 const href: string = editor?.getAttributes('link').href || ''
@@ -988,7 +974,7 @@ export function Composer({
                 setLinkOpen(true)
               }}
             >
-              <Link2 size={15} />
+              <Link2 size={17} />
             </IconButton>
             <span className="toolbar-divider w-[1px] h-4.25 bg-border-strong my-0 mx-1" />
             <IconButton
@@ -996,7 +982,7 @@ export function Composer({
               shortcut={keys('attachFiles')}
               onClick={() => void attachFiles()}
             >
-              <Paperclip size={15} />
+              <Paperclip size={17} />
             </IconButton>
             {(own || protection !== 'none') && (
               <ProtectionMenu
@@ -1007,18 +993,19 @@ export function Composer({
               />
             )}
           </fieldset>
-          <div className="compose-footer flex items-center gap-2.5 py-3.25 px-5 border-t border-solid border-t-border">
+          <div className="compose-footer flex shrink-0 items-center gap-2.5 border-t border-border bg-background px-5 py-3 light:bg-sidebar">
             <Button
               variant="primary"
+              className="min-h-9 gap-2 px-3.5 text-[13px]"
               onClick={() => void send()}
               disabled={sending || changingFrom || account.status !== 'connected'}
             >
               {sending ? (
                 <Spinner size={14} />
               ) : protection === 'encrypt' && draft.status !== 'uncertain' ? (
-                <Lock size={13} />
+                <Lock size={15} />
               ) : (
-                <Send size={13} />
+                <Send size={15} />
               )}{' '}
               {sending
                 ? draft.status === 'uncertain'
@@ -1034,21 +1021,25 @@ export function Composer({
                         ? 'Send signed'
                         : 'Send message'}
               {sendShortcut && (
-                <span className="send-shortcut text-[11px] opacity-60 ml-2.5">
+                <span className="send-shortcut ml-1.5 border-l border-white/25 pl-3 text-[11px] text-white/85">
                   {bindingText(sendShortcut)}
                 </span>
               )}
             </Button>
-            <span className="compose-account flex-1 text-right text-muted text-[11px] max-[700px]:text-[10px]">
-              {identity?.email ?? (senderMissing ? '' : account.email)}
+            <span
+              className="compose-account flex-1 truncate text-right text-[12px] text-muted"
+              title={senderAddress}
+            >
+              {senderAddress}
             </span>
             <IconButton
               label="Discard draft"
+              className="[&:hover:not(:disabled)]:bg-danger/10 [&:hover:not(:disabled)]:text-danger"
               shortcut={keys('discardDraft')}
               onClick={() => setDiscardOpen(true)}
               disabled={locked}
             >
-              <Trash2 size={15} />
+              <Trash2 size={17} />
             </IconButton>
           </div>
         </Dialog.Popup>

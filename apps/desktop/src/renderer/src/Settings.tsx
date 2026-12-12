@@ -4,6 +4,7 @@ import { Wordmark } from '@inlark/ui/components/wordmark'
 import appIcon from '../../../resources/icon.svg?no-inline'
 import {
   Plus,
+  Check,
   AtSign,
   ChevronDown,
   Mail,
@@ -48,31 +49,43 @@ import { clearColorOverrides, defaultColors } from './message-colors'
 import { useShortcutText } from './shortcuts'
 import { openSupportPage } from './SupportCard'
 
+const settingSection = cn(
+  'setting-section mt-5 [&>h4]:mb-3 [&>h4]:text-[13px] [&>h4]:font-semibold [&>h4]:text-strong',
+  '[&+.setting-section]:border-t [&+.setting-section]:border-border [&+.setting-section]:pt-4.5',
+  '[&_.setting-row_strong]:font-medium [&_.setting-select]:focus-visible:ring-2 [&_.setting-select]:focus-visible:ring-primary/25',
+)
+
+const settingRow = cn(
+  'setting-row flex items-center justify-between gap-5 mt-3.5 text-[13px] max-[700px]:gap-3.5',
+  '[&_p]:mt-0.5 [&_p]:text-muted [&_p]:text-[12px] [&_p]:leading-[1.55] [&>.button]:shrink-0',
+)
+
 /** A miniature of the app window in one theme. */
 function ThemePreview({ theme, className }: { theme: 'dark' | 'light'; className?: string }) {
   return (
     <span
       className={cn(
-        'mini-window [--w-bg:#171718] [--w-sidebar:#111112] [--w-border:#ffffff12] [--w-line:#ffffff17]',
-        '[--w-nav:#ffffff12] [--w-accent:#aaa6ec] inset-0 absolute grid grid-cols-[30%_1fr] bg-[var(--w-sidebar)]',
-        theme === 'light' &&
-          'mini-window-light [--w-bg:#ffffff] [--w-sidebar:#f2f3f5] [--w-border:#17191f14] [--w-line:#17191f17] [--w-nav:#17191f12] [--w-accent:#6962c1]',
+        'mini-window absolute inset-0 grid grid-cols-[28%_1fr] bg-[var(--w-sidebar)]',
+        theme === 'light'
+          ? '[--w-bg:#fcfcfd] [--w-sidebar:#f1f2f6] [--w-line:#17191f20] [--w-accent:#5854c4]'
+          : '[--w-bg:#171718] [--w-sidebar:#111112] [--w-line:#ffffff24] [--w-accent:#b0afff]',
         className,
       )}
     >
-      <span className="mini-sidebar flex flex-col gap-[7%] py-[18%] px-[14%]">
-        <span className="mini-nav h-1.25 rounded-[2px] bg-[var(--w-nav)] [&.active]:bg-[color-mix(in_srgb,_var(--w-accent)_45%,_transparent)] last:w-[70%] active" />
-        <span className="mini-nav h-1.25 rounded-[2px] bg-[var(--w-nav)] [&.active]:bg-[color-mix(in_srgb,_var(--w-accent)_45%,_transparent)] last:w-[70%]" />
-        <span className="mini-nav h-1.25 rounded-[2px] bg-[var(--w-nav)] [&.active]:bg-[color-mix(in_srgb,_var(--w-accent)_45%,_transparent)] last:w-[70%]" />
+      <span className="flex flex-col gap-2 px-[15%] pt-3">
+        <span className="mb-1 h-1.5 w-3/4 rounded-xs bg-[var(--w-line)]" />
+        <span className="h-1 rounded-xs bg-[var(--w-accent)] opacity-75" />
+        <span className="h-1 rounded-xs bg-[var(--w-line)]" />
+        <span className="h-1 w-2/3 rounded-xs bg-[var(--w-line)]" />
       </span>
-      <span className="mini-list shadow-[0_0_0_1px_var(--w-border)] flex flex-col gap-[12%] mt-[10%] pt-[12%] pb-0 px-[12%] rounded-tl-[6px] bg-[var(--w-bg)]">
+      <span className="mt-2.5 flex flex-col gap-2.5 rounded-tl-md bg-[var(--w-bg)] px-[10%] pt-3 shadow-[0_0_0_1px_var(--w-line)]">
+        <span className="h-1.5 w-1/3 rounded-xs bg-[var(--w-line)]" />
         {[0, 1, 2].map((row) => (
-          <span
-            className="mini-row [&:nth-child(2)_.mini-line]:flex-[0_1_70%] [&:nth-child(3)_.mini-line]:flex-[0_1_85%] flex items-center gap-[8%]"
-            key={row}
-          >
-            <span className="mini-avatar w-2.25 h-2.25 shrink-0 rounded-full bg-[color-mix(in_srgb,_var(--w-accent)_60%,_transparent)]" />
-            <span className="mini-line flex-1 h-1.25 rounded-[2px] bg-[var(--w-line)]" />
+          <span key={row} className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-[2px] bg-[var(--w-accent)] opacity-65" />
+            <span
+              className={cn('h-1 rounded-xs bg-[var(--w-line)]', row === 1 ? 'w-2/3' : 'flex-1')}
+            />
           </span>
         ))}
       </span>
@@ -257,10 +270,10 @@ export function SettingsPanel({
         title="Settings"
         className={cn(
           'settings-modal [&>.modal-heading]:absolute [&>.modal-heading]:inset-x-0 [&>.modal-heading]:top-0',
-          '[&>.modal-heading]:z-1 [&>.modal-heading]:items-center [&>.modal-heading]:m-0 [&>.modal-heading]:pt-3.5',
+          '[&>.modal-heading]:z-1 [&>.modal-heading]:items-center [&>.modal-heading]:m-0 [&>.modal-heading]:pt-6',
           '[&>.modal-heading]:pb-0 [&>.modal-heading]:pr-3.5 [&>.modal-heading]:pl-5',
-          '[&>.modal-heading]:pointer-events-none [&>.modal-heading>*]:pointer-events-auto [&_.modal-title]:text-[12px]',
-          '[&_.modal-title]:font-medium [&_.modal-title]:tracking-[0] [&_.modal-title]:text-muted',
+          '[&>.modal-heading]:pointer-events-none [&>.modal-heading>*]:pointer-events-auto [&_.modal-title]:text-[13px]',
+          '[&_.modal-title]:font-[550] [&_.modal-title]:tracking-normal [&_.modal-title]:text-foreground',
           '[&>.modal-heading>.button]:text-muted max-[700px]:[&>.modal-heading]:pl-4 w-[min(880px,_calc(100vw_-_40px))]',
           'p-0 overflow-visible',
         )}
@@ -269,8 +282,8 @@ export function SettingsPanel({
         <div className="settings-layout flex min-h-0 h-[min(620px,_calc(100dvh_-_80px_-_var(--titlebar-height)))] overflow-hidden rounded-[inherit]">
           <nav
             className={cn(
-              'settings-nav w-50 shrink-0 bg-sidebar pt-12.5 pb-3 px-2.5 flex flex-col gap-[2px] border-r border-solid',
-              'border-r-border max-[700px]:w-34 max-[700px]:pt-12.5 max-[700px]:pb-3 max-[700px]:px-2',
+              'settings-nav w-47 shrink-0 bg-sidebar pt-15.5 pb-3 px-2.5 flex flex-col gap-[2px] border-r border-solid',
+              'border-r-border max-[700px]:w-34 max-[700px]:px-2',
             )}
             aria-label="Settings sections"
           >
@@ -288,18 +301,18 @@ export function SettingsPanel({
                   key={String(id)}
                   aria-current={tab === id ? 'page' : undefined}
                   className={cn(
-                    'flex gap-2.5 items-center h-8 bg-transparent border-0 py-0 px-2.5 text-left text-secondary rounded-md',
+                    'flex gap-2.5 items-center h-8.5 px-2.5 text-left text-secondary rounded-[7px] focus-visible:-outline-offset-2',
                     'transition-[color,background] duration-120 ease-[ease] text-[13px] hover:bg-hover hover:text-foreground',
                     'max-[700px]:px-2 max-[700px]:text-[12px] max-[700px]:gap-1.75',
                     tab === id &&
-                      'active bg-selected hover:bg-selected text-strong hover:text-strong font-medium',
+                      'active bg-primary/12 hover:bg-primary/12 text-strong hover:text-strong font-[550]',
                   )}
                   onClick={() => {
                     setTab(String(id))
                     setSetup(undefined)
                   }}
                 >
-                  <Component className={cn('text-muted', tab === id && 'text-strong')} size={15} />
+                  <Component className={cn('text-muted', tab === id && 'text-primary')} size={16} />
                   {String(name)}
                 </button>
               )
@@ -307,22 +320,18 @@ export function SettingsPanel({
           </nav>
           <div
             className={cn(
-              'settings-content flex-1 overflow-auto pt-12 pb-10 px-12 min-w-0',
-              'max-[700px]:pt-12 max-[700px]:pb-5 max-[700px]:px-5',
+              'settings-content flex-1 min-w-0 overflow-auto scroll-py-4 pt-6 pb-8 pl-8 pr-12',
+              '[&>h3]:text-strong max-[700px]:pt-12 max-[700px]:pb-5 max-[700px]:px-5',
+              tab === 'shortcuts' &&
+                'scroll-pt-16 [&_.shortcut-toolbar]:sticky [&_.shortcut-toolbar]:top-0 [&_.shortcut-toolbar]:z-2 [&_.shortcut-toolbar]:-my-2.5 [&_.shortcut-toolbar]:py-2.5 [&_.shortcut-toolbar]:bg-surface',
             )}
           >
             {tab === 'general' && (
               <>
                 <h3 className="m-0 text-[20px] font-[550] tracking-[-0.5px]">General</h3>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Appearance</h4>
-                  <div className="theme-options grid grid-cols-[repeat(3,_1fr)] gap-3.5 max-[700px]:gap-2.5">
+                  <div className="theme-options grid grid-cols-3 gap-4 max-[700px]:gap-2.5">
                     {(
                       [
                         ['dark', 'Dark'],
@@ -333,18 +342,18 @@ export function SettingsPanel({
                       <button
                         key={id}
                         className={cn(
-                          'theme-option flex flex-col gap-2.5 min-w-0 p-0 border-0 bg-none bg-transparent text-secondary text-[12px]',
-                          'text-left focus-visible:outline-none [&:hover:not(.chosen):not(:focus-visible)_.theme-preview]:shadow-[0_0_0_1px_var(--faint)]',
-                          '[&.chosen_.theme-preview]:shadow-[0_0_0_2px_var(--surface),_0_0_0_4px_var(--accent-solid)]',
-                          '[&:focus-visible_.theme-preview]:shadow-[0_0_0_2px_var(--surface),_0_0_0_4px_var(--accent-solid)]',
-                          '[&.chosen_.theme-option-label]:text-strong [&.chosen_.theme-radio]:shadow-[inset_0_0_0_4px_var(--accent-solid)]',
-                          bootstrap.settings.theme === id && 'chosen',
+                          'theme-option flex min-w-0 flex-col gap-2 rounded-lg text-[12px] text-secondary focus-visible:outline-offset-[5px]',
+                          '[&:hover:not(.chosen)_.theme-preview]:ring-faint',
+                          bootstrap.settings.theme === id && 'chosen font-medium text-strong',
                         )}
                         aria-pressed={bootstrap.settings.theme === id}
                         onClick={() => void update({ theme: id })}
                       >
                         <span
-                          className="theme-preview relative block aspect-[16_/_10] rounded-lg overflow-hidden shadow-[0_0_0_1px_var(--border-strong)] transition-[box-shadow] duration-120 ease-[ease]"
+                          className={cn(
+                            'theme-preview relative block aspect-[2/1] overflow-hidden rounded-lg ring-1 ring-border-strong transition-shadow duration-120',
+                            '[.chosen_&]:ring-2 [.chosen_&]:ring-primary-solid',
+                          )}
                           aria-hidden="true"
                         >
                           {id === 'system' ? (
@@ -352,7 +361,7 @@ export function SettingsPanel({
                               <ThemePreview theme="dark" />
                               <ThemePreview
                                 theme="light"
-                                className="theme-split [clip-path:inset(0_0_0_50%)]"
+                                className="theme-split [clip-path:polygon(55%_0,100%_0,100%_100%,45%_100%)]"
                               />
                             </>
                           ) : (
@@ -360,47 +369,36 @@ export function SettingsPanel({
                           )}
                         </span>
                         <span className="theme-option-label flex items-center gap-2 pl-[2px]">
-                          <span className="theme-radio w-3.5 h-3.5 shrink-0 rounded-full shadow-[inset_0_0_0_1px_var(--faint)] transition-[box-shadow] duration-120 ease-[ease]" />
+                          <span
+                            className="theme-radio grid size-3.5 place-items-center rounded-full border border-faint [.chosen_&]:border-primary-solid [.chosen_&]:bg-primary-solid"
+                            aria-hidden="true"
+                          >
+                            {bootstrap.settings.theme === id && (
+                              <Check size={11} strokeWidth={2.5} className="text-white" />
+                            )}
+                          </span>
                           {label}
                         </span>
                       </button>
                     ))}
                   </div>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Reading</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>After archiving or deleting</strong>
                       <p>Where to go when a conversation leaves the list you’re reading.</p>
                     </div>
                     <Select
                       aria-label="After archiving or deleting"
-                      className="setting-select w-auto min-w-60 shrink-0"
+                      className="setting-select w-60 max-w-[48%] shrink-0"
                       value={bootstrap.settings.afterArchive || 'next'}
                       options={afterArchiveOptions}
                       onValueChange={(afterArchive) => void update({ afterArchive })}
                     />
                   </div>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Designed emails in dark mode</strong>
                       <p>
@@ -411,7 +409,7 @@ export function SettingsPanel({
                     </div>
                     <Select
                       aria-label="Designed emails in dark mode"
-                      className="setting-select w-auto min-w-60 shrink-0"
+                      className="setting-select w-60 max-w-[48%] shrink-0"
                       value={defaultColors(bootstrap.settings)}
                       options={messageColorOptions}
                       onValueChange={(messageColors) => {
@@ -422,21 +420,9 @@ export function SettingsPanel({
                     />
                   </div>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Privacy</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Load remote images</strong>
                       <p>Display images in incoming email and sender pictures automatically.</p>
@@ -447,28 +433,16 @@ export function SettingsPanel({
                       onCheckedChange={(remoteImages) => void update({ remoteImages })}
                     />
                   </div>
-                  <p className="setting-footnote text-faint text-[12px] leading-[1.6]">
+                  <p className="setting-footnote mt-3 rounded-lg bg-field border border-border px-3 py-2.5 text-muted text-[12px] leading-[1.6]">
                     Email images are requested directly, so senders may know when you read a
                     message. Gravatar receives a hash of each sender’s address; sender websites or
                     their icon hosts receive icon requests. If those fail, Twenty Icons receives the
                     sender’s root domain. DuckDuckGo receives it only if Twenty has no icon.
                   </p>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Desktop</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Use system title bar</strong>
                       <p>Use your desktop’s window frame.</p>
@@ -480,13 +454,7 @@ export function SettingsPanel({
                       onCheckedChange={(systemTitleBar) => void changeTitleBar(systemTitleBar)}
                     />
                   </div>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>New mail notifications</strong>
                       <p>Get notified when new conversations arrive.</p>
@@ -497,13 +465,7 @@ export function SettingsPanel({
                       onCheckedChange={(notifications) => void update({ notifications })}
                     />
                   </div>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Copy verification codes and links</strong>
                       <p>
@@ -518,13 +480,7 @@ export function SettingsPanel({
                       onCheckedChange={(autoCopyAuth) => void update({ autoCopyAuth })}
                     />
                   </div>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Keep running in the tray</strong>
                       <p>Keep checking for new mail after the window is closed.</p>
@@ -537,28 +493,16 @@ export function SettingsPanel({
                   </div>
                   <StartupSettings notify={notify} />
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Writing</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Undo send</strong>
                       <p>How long a sent message waits, so you can still take it back.</p>
                     </div>
                     <Select
                       aria-label="Undo send"
-                      className="setting-select w-auto min-w-60 shrink-0"
+                      className="setting-select w-60 max-w-[48%] shrink-0"
                       value={String(undoSendDelay(bootstrap.settings))}
                       options={undoSendOptions}
                       onValueChange={(value) =>
@@ -567,20 +511,14 @@ export function SettingsPanel({
                     />
                   </div>
                   {bootstrap.accounts.length > 1 && (
-                    <div
-                      className={cn(
-                        'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                        '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                        '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                      )}
-                    >
+                    <div className={settingRow}>
                       <div>
                         <strong>Default sending account</strong>
                         <p>New messages start from this account unless you’re in another one.</p>
                       </div>
                       <Select
                         aria-label="Default sending account"
-                        className="setting-select w-auto min-w-60 shrink-0"
+                        className="setting-select w-60 max-w-[48%] shrink-0"
                         value={
                           newMessageAccount(
                             bootstrap.accounts,
@@ -614,13 +552,13 @@ export function SettingsPanel({
                 />
               ) : (
                 <>
-                  <div className="settings-section-heading flex justify-between items-start gap-2.5">
-                    <div>
-                      <h3 className="m-0 text-[20px] font-[550] tracking-[-0.5px]">Accounts</h3>
-                    </div>
+                  <div className="settings-section-heading mb-2 flex justify-between items-center gap-2.5">
+                    <h3 className="text-[20px] font-[550] tracking-[-0.5px] text-strong">
+                      Accounts
+                    </h3>
                     {!!bootstrap.accounts.length && (
                       <Button
-                        size="small"
+                        variant="primary"
                         id="settings-add-account"
                         onClick={() => setSetup({ mode: 'add' })}
                       >
@@ -637,17 +575,14 @@ export function SettingsPanel({
                         !!account.outgoingError
                       return (
                         <div
-                          className="settings-account-entry border-b border-solid border-b-border"
+                          className="settings-account-entry border-b border-border last:border-b-0"
                           key={account.id}
                         >
                           <div
                             className={cn(
-                              'settings-account [&_strong]:block [&_strong]:font-medium [&_small]:flex [&_small]:gap-1.25',
-                              '[&_small]:items-center [&_small]:text-[11px] [&_small]:mt-1 [&_strong]:text-[13px]',
-                              '[&_strong_.protocol-tag]:ml-2 [&_strong_.protocol-tag]:[vertical-align:1px] [&_strong_.protocol-tag]:h-4',
-                              '[&_strong_.protocol-tag]:text-[9px] [&_small.outgoing-error]:items-start [&_small.outgoing-error]:mt-[3px]',
-                              '[&_small.outgoing-error_svg]:shrink-0 [&_small.outgoing-error_svg]:mt-[2px] flex items-center gap-2.5 py-4.5',
-                              'px-0',
+                              'settings-account flex items-center gap-3 py-4 [&_small]:flex [&_small]:items-center [&_small]:gap-1.5',
+                              '[&_small]:text-[11px] [&_small]:mt-1 [&_small.outgoing-error]:items-start',
+                              '[&_small.outgoing-error_svg]:shrink-0 [&_small.outgoing-error_svg]:mt-[2px]',
                             )}
                           >
                             <AccountAvatarPicker
@@ -658,8 +593,8 @@ export function SettingsPanel({
                               onChange={(appearance) => updateAppearance(account, appearance)}
                               onError={(e) => notify(friendlyError(e), 'error')}
                             />
-                            <div className="settings-account-text flex-1 min-w-0">
-                              <strong>
+                            <div className="settings-account-text flex-1 min-w-0 [overflow-wrap:anywhere]">
+                              <strong className="flex items-center gap-2 text-[13px] font-[550] text-strong">
                                 {account.name}
                                 <span
                                   className={cn(
@@ -675,7 +610,7 @@ export function SettingsPanel({
                                   {protocol.toUpperCase()}
                                 </span>
                               </strong>
-                              <span className="settings-account-email block text-muted text-[12px] leading-[1.6]">
+                              <span className="settings-account-email block text-secondary text-[12px] leading-[1.6]">
                                 {account.email}
                                 {!!account.aliases?.length &&
                                   ' · ' +
@@ -687,11 +622,13 @@ export function SettingsPanel({
                               <small
                                 className={cn(
                                   account.status === 'connected'
-                                    ? 'connected text-success'
-                                    : 'connection-error [&_.connection-dot]:bg-danger text-danger',
+                                    ? 'connected text-muted'
+                                    : account.status === 'connecting'
+                                      ? 'text-muted [&_.connection-dot]:bg-muted'
+                                      : 'connection-error [&_.connection-dot]:bg-danger text-danger',
                                 )}
                               >
-                                <span className="connection-dot w-1.25 h-1.25 rounded-full bg-success inline-block shrink-0" />
+                                <span className="connection-dot size-1.5 rounded-full bg-success inline-block shrink-0" />
                                 {account.status === 'connected'
                                   ? account.outgoingError
                                     ? 'Receiving mail'
@@ -714,10 +651,11 @@ export function SettingsPanel({
                                 </small>
                               )}
                             </div>
-                            <div className="account-actions flex gap-1">
+                            <div className="account-actions flex shrink-0 gap-2">
                               {needsSignIn && (
                                 <Button
                                   size="small"
+                                  className="min-h-7.5 text-[12px] text-primary"
                                   onClick={() => setSetup({ mode: 'signIn', account })}
                                 >
                                   Sign in again
@@ -729,7 +667,7 @@ export function SettingsPanel({
                                 trigger={
                                   <Button
                                     size="small"
-                                    className="account-manage-trigger data-popup-open:bg-hover data-popup-open:text-strong [&[data-popup-open]_svg]:transform-[rotate(180deg)]"
+                                    className="account-manage-trigger min-h-7.5 text-[12px] data-popup-open:bg-hover data-popup-open:text-strong [&[data-popup-open]_svg]:rotate-180"
                                     aria-label={'Manage ' + account.name + ' account'}
                                   >
                                     Manage
@@ -913,21 +851,9 @@ export function SettingsPanel({
                     Version {bootstrap.version}
                   </span>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Privacy</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Direct connection</strong>
                       <p>
@@ -936,34 +862,16 @@ export function SettingsPanel({
                       </p>
                     </div>
                   </div>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>No telemetry</strong>
                       <p>inlark collects no usage data or analytics.</p>
                     </div>
                   </div>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Support</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Enjoying inlark?</strong>
                       <p>
@@ -977,21 +885,9 @@ export function SettingsPanel({
                     </Button>
                   </div>
                 </div>
-                <div
-                  className={cn(
-                    'setting-section my-6.25 mx-0 [&_h4]:text-[11px] [&_h4]:font-medium [&_h4]:mt-0 [&_h4]:mb-3 [&_h4]:mx-0',
-                    '[&_h4]:text-secondary [&+.setting-section]:border-t [&+.setting-section]:border-solid',
-                    '[&+.setting-section]:border-t-border [&+.setting-section]:pt-5.5',
-                  )}
-                >
+                <div className={settingSection}>
                   <h4>Troubleshooting</h4>
-                  <div
-                    className={cn(
-                      'setting-row flex items-center justify-between my-3.5 mx-0 gap-6 [&_strong]:font-normal [&_p]:text-muted',
-                      '[&_p]:my-[3px] [&_p]:mx-0 [&_input]:shrink-0 [&>.button]:shrink-0 [&_p]:text-[12px] [&_p]:leading-[1.6]',
-                      '[&_strong]:text-[13px] max-[700px]:gap-3.5',
-                    )}
-                  >
+                  <div className={settingRow}>
                     <div>
                       <strong>Diagnostics</strong>
                       <p>

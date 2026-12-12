@@ -246,8 +246,9 @@ export function Avatar({
     <span
       className={cn(
         'avatar inline-flex shrink-0 items-center justify-center rounded-lg',
-        'bg-[color-mix(in_srgb,_var(--avatar-color)_12%,_transparent)] text-[var(--avatar-color)] font-semibold',
-        'tracking-[-0.4px] overflow-hidden',
+        'bg-[color-mix(in_srgb,var(--avatar-color)_16%,transparent)] font-semibold overflow-hidden',
+        'text-[color-mix(in_srgb,var(--avatar-color)_85%,white)] light:text-[color-mix(in_srgb,var(--avatar-color)_52%,black)]',
+        'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--avatar-color)_16%,transparent)]',
       )}
       style={
         {
