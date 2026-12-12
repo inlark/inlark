@@ -8,6 +8,7 @@ import {
   type Os,
   type Release,
 } from '../../data/release'
+import { links } from '../../data/links'
 import { OsIcon } from './icons'
 
 export const formatSize = (bytes: number) => `${Math.round(bytes / 1e6)} MB`
@@ -23,11 +24,16 @@ export function Builds({
   onChoose: (build: Build) => void
 }) {
   const group = (os: Os) => (
-    <div key={os} className="card p-2">
-      <p className="title flex items-center gap-2.5 px-3 pt-2.5 pb-3 text-[0.9375rem]">
-        <OsIcon os={os} size={17} className="text-ink-2" />
+    <div
+      key={os}
+      className={
+        'card p-3 ' + (os === 'linux' ? 'md:col-start-2 md:row-start-1 md:row-span-3' : '')
+      }
+    >
+      <h3 className="title flex items-center gap-2.5 px-3 pt-2.5 pb-4 text-xl">
+        <OsIcon os={os} size={21} className="text-ink-2" />
         {osNames[os]}
-      </p>
+      </h3>
       <ul className="space-y-0.5">
         {builds
           .filter((b) => b.os === os)
@@ -37,8 +43,8 @@ export function Builds({
             const content = (
               <>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[0.92rem] text-ink">{build.label}</span>
-                  <span className="block truncate text-[0.8rem] text-ink-3">
+                  <span className="block font-medium text-ink">{build.label}</span>
+                  <span className="block text-sm text-ink-3">
                     {build.detail}
                     {download.size ? ' · ' + formatSize(download.size) : ''}
                   </span>
@@ -57,7 +63,7 @@ export function Builds({
             )
             const className =
               'group flex w-full items-center gap-3 rounded-[0.55rem] px-3 py-2.5 text-left transition-colors ' +
-              (active ? 'bg-ink/[0.05] ring-1 ring-ink/[0.07]' : 'hover:bg-ink/[0.035]')
+              (active ? 'bg-lavender/10 ring-1 ring-lavender/15' : 'hover:bg-ink/[0.035]')
             return (
               <li key={build.id}>
                 {build.file ? (
@@ -92,12 +98,18 @@ export function Builds({
 
   // macOS and Windows share a column, which balances the longer list of Linux formats.
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="grid content-start gap-4">
-        {group('mac')}
-        {group('windows')}
-      </div>
+    <div className="grid gap-5 md:grid-cols-2">
+      {group('mac')}
+      {group('windows')}
       {group('linux')}
+      <p className="p-3 text-pretty text-[0.92rem] leading-relaxed text-ink-3">
+        <span className="text-lavender">inlark {release.version} is an early preview.</span> Try it
+        alongside your current client while it matures, and{' '}
+        <a href={links.issues} className="link">
+          tell us what breaks
+        </a>
+        .
+      </p>
     </div>
   )
 }

@@ -3,12 +3,6 @@ import { Mark } from './Mark'
 import { Wordmark } from '@inlark/ui/components/wordmark'
 import { links } from '../data/links'
 
-interface Props {
-  /** Leaves out the top rule where the section above already ends on the horizon. */
-  horizon?: boolean
-}
-
-const { horizon = false } = Astro.props
 const footer = [
   { href: links.download, label: 'Download' },
   { href: links.repo, label: 'Source' },
@@ -21,7 +15,7 @@ const footer = [
 ]
 ---
 
-<footer class:list={[!horizon && 'border-t border-line']}>
+<footer>
   <div class="wrap flex flex-col gap-x-10 gap-y-6 pt-10 pb-6 text-[0.875rem] text-ink-3 sm:flex-row sm:items-center">
     <a href="/" class="flex items-center gap-1.5" aria-label="inlark home">
       <Mark size={18} />
@@ -45,3 +39,12 @@ const footer = [
     </p>
   </div>
 </footer>
+
+<style>
+  footer {
+    --color-ink: #f2f2f3;
+    --color-ink-3: #b7b7bd;
+    color: var(--color-ink);
+    background: #111112;
+  }
+</style>

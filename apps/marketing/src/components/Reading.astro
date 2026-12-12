@@ -1,80 +1,47 @@
 ---
-import { Inbox, Moon, Search, Send, Sun } from '@inlark/ui/icons'
+import { Moon, Sun } from '@inlark/ui/icons'
 import ReaderWindow from './ReaderWindow.astro'
-
-const highlights = [
-  {
-    icon: Inbox,
-    title: 'One inbox for every address',
-    copy: 'See work, personal mail, and side projects together. Replies go out from the address that received the message.',
-  },
-  {
-    icon: Search,
-    title: 'Search as far back as you like',
-    copy: 'Find that invoice from three years ago. Search every folder on your server by sender, subject, date, or attachment.',
-  },
-  {
-    icon: Send,
-    id: 'reliability',
-    title: 'Know what went out',
-    copy: 'Drafts save as you type. If the connection drops mid-send, inlark flags the message for you to check before trying again.',
-  },
-]
 ---
 
-<section class="wrap" id="features" aria-label="Features">
-  <div class="highlights">
-    {highlights.map(({ icon: Icon, title, copy, id }) => (
-      <article class="reveal" id={id}>
-        <Icon size={26} strokeWidth={1.6} />
-        <h3>{title}</h3>
-        <p>{copy}</p>
-      </article>
-    ))}
+<section class="wrap section showcase reveal" aria-labelledby="reading-title">
+  <div>
+    <h2 id="reading-title">From dawn to dusk.</h2>
+    <p class="intro">
+      Open a thread and the list steps aside. Read in light or dark mode, or let inlark follow your
+      desktop as the day goes on.
+    </p>
+    <div class="hint">
+      <Moon size={16} />
+      <span></span>
+      <Sun size={16} />
+      Drag to compare
+    </div>
   </div>
-
-  <div class="reading reveal">
-    <div>
-      <h2>
-        From dawn <em>to dusk.</em>
-      </h2>
-      <p class="intro">
-        Open a thread and the list steps aside. Read in light or dark mode, or let inlark follow
-        your desktop as the day goes on.
-      </p>
-      <div class="hint">
-        <Moon size={16} />
-        <span></span>
-        <Sun size={16} />
-        Drag to compare
-      </div>
+  <div class="compare frame" data-compare>
+    <div class="compare-pane @container">
+      <ReaderWindow theme="dark" />
     </div>
-    <div class="compare frame" data-compare>
-      <div class="compare-pane @container">
-        <ReaderWindow theme="dark" />
-      </div>
-      <div class="compare-pane compare-light @container">
-        <ReaderWindow theme="light" />
-      </div>
-      <svg class="compare-edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="52" y1="0" x2="48" y2="100" vector-effect="non-scaling-stroke"></line>
-      </svg>
-      <button
-        type="button"
-        class="compare-handle"
-        data-compare-handle
-        role="slider"
-        aria-label="Compare the dark and light themes"
-        aria-orientation="horizontal"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow="50"
-        aria-valuetext="Half dark, half light"
-      >
-        <Moon size={13} />
-        <Sun size={13} />
-      </button>
+    <div class="compare-pane compare-light @container">
+      <ReaderWindow theme="light" />
     </div>
+    <svg class="compare-edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="52" y1="0" x2="48" y2="100" vector-effect="non-scaling-stroke"></line>
+    </svg>
+    <button
+      type="button"
+      class="compare-handle"
+      data-compare-handle
+      role="slider"
+      aria-label="Compare the dark and light themes"
+      aria-orientation="horizontal"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="50"
+      aria-valuetext="Half dark, half light"
+    >
+      <Moon size={13} />
+      <Sun size={13} />
+    </button>
   </div>
 </section>
 <script>
@@ -112,40 +79,6 @@ const highlights = [
 </script>
 
 <style>
-  .highlights {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: clamp(2rem, 4vw, 4.5rem);
-    padding-block: clamp(4rem, 6vw, 6.5rem);
-    border-bottom: 1px solid var(--color-line);
-  }
-  article :global(svg) {
-    color: var(--color-lavender);
-  }
-  h3 {
-    margin-top: 1.25rem;
-    font-weight: 630;
-    font-size: 1.3rem;
-    line-height: 1.22;
-    letter-spacing: -0.025em;
-  }
-  article p {
-    margin-top: 0.65rem;
-    font-size: 1.035rem;
-    line-height: 1.55;
-    color: var(--color-ink-2);
-    text-wrap: pretty;
-  }
-  .reading {
-    display: grid;
-    grid-template-columns: 2fr 3fr;
-    align-items: center;
-    gap: 7%;
-    margin-top: var(--section-gap);
-  }
-  .intro {
-    margin-top: 1.5rem;
-  }
   .hint {
     display: flex;
     align-items: center;
@@ -161,30 +94,8 @@ const highlights = [
     background: var(--color-line-strong);
   }
   @media (max-width: 55rem) {
-    .reading {
-      grid-template-columns: 1fr;
-      gap: 2rem;
-    }
     .hint {
       margin-top: 1.25rem;
-    }
-  }
-  @media (max-width: 42rem) {
-    .highlights {
-      grid-template-columns: 1fr;
-      gap: 2.2rem;
-    }
-    article {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      column-gap: 1rem;
-    }
-    h3 {
-      margin-top: 0;
-    }
-    article p {
-      grid-column: 2;
-      margin-top: 0.45rem;
     }
   }
   /* Theme comparison */

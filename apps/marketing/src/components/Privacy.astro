@@ -27,9 +27,7 @@ import { links } from '../data/links'
     </div>
   </div>
   <div class="privacy-copy reveal">
-    <h2>
-      Between you and <em>your server.</em>
-    </h2>
+    <h2>Between you and your server.</h2>
     <p class="intro">
       inlark connects directly to your mail provider over an encrypted connection. There’s no inlark
       account to create, no sync service in the middle, and no telemetry.
@@ -42,6 +40,7 @@ import { links } from '../data/links'
 
 <style>
   section {
+    scroll-margin-top: 2rem;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: clamp(2rem, 7vw, 7rem);
@@ -63,24 +62,29 @@ import { links } from '../data/links'
     text-underline-offset: 4px;
   }
   .connection {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     justify-content: center;
     height: clamp(19rem, 28vw, 25rem);
     border-radius: 1.75rem;
-    background: var(--sky) center 24% / auto 150%;
+    background: light-dark(#eff0f2, #1e1e20);
     box-shadow: inset 0 0 0 1px var(--color-line);
     padding: 0 14% 2.5rem;
   }
+  .connection::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--color-line-strong);
+    mask: url('/contours.svg') center / cover no-repeat;
+  }
   .node {
     position: relative;
-    color: var(--sky-ink);
-    --mark-rear-1: #eeefff;
-    --mark-rear-2: #c4c8ff;
-    --mark-rear-3: #8d91ed;
-    --mark-front-1: #fff;
-    --mark-front-2: #f2f3ff;
-    --mark-front-3: #b9c0fb;
+    color: var(--color-ink);
   }
   .node > span {
     position: absolute;
@@ -94,11 +98,11 @@ import { links } from '../data/links'
   .wire span {
     display: grid;
     place-items: center;
-    color: #23375b;
-    background: #f8faff;
+    color: #252527;
+    background: #fcfcfd;
     box-shadow:
       inset 0 0 0 1px #ffffff90,
-      0 9px 28px -8px #00102e40;
+      0 9px 28px -8px #11111240;
   }
   .server {
     width: 66px;
@@ -122,14 +126,14 @@ import { links } from '../data/links'
     content: '';
     position: absolute;
     width: 100%;
-    border-top: 1px dashed var(--sky-muted);
+    border-top: 1px dashed var(--color-ink-2);
     opacity: 0.6;
   }
   .wire::after {
     width: 30%;
     height: 2px;
     border: 0;
-    background: linear-gradient(90deg, transparent, var(--sky-ink), transparent);
+    background: linear-gradient(90deg, transparent, var(--color-lavender), transparent);
     animation: connect 3.5s ease-in-out infinite;
   }
   @keyframes connect {

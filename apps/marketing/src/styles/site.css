@@ -1,0 +1,274 @@
+/* The two skies share a horizon. Every page follows the same appearance choice. */
+:root {
+  --sky: url('/landscape/dawn.webp');
+  --sky-saturation: 1;
+  --sky-fade: 72%;
+  --editorial: 'Newsreader Variable', Georgia, serif;
+}
+
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+  --sky: url('/landscape/twilight.webp');
+  --sky-saturation: 0.69;
+  --sky-fade: 81%;
+}
+:root[data-appearance='light'] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance]) {
+    --sky: url('/landscape/twilight.webp');
+    --sky-saturation: 0.69;
+    --sky-fade: 81%;
+  }
+}
+
+.site {
+  --section-gap: clamp(5rem, 9.5vw, 9rem);
+  --sky-ink: light-dark(#191a1f, #fffefd);
+  --sky-muted: light-dark(#2b2c33, #f3f3f6);
+  --action-bg: light-dark(#202127, #f8f8fa);
+  --action-fg: light-dark(#fff, #1b1b1e);
+  --action-hover: light-dark(#37383f, #e8e9ec);
+  --mark-rear-1: currentColor;
+  --mark-rear-2: currentColor;
+  --mark-rear-3: currentColor;
+  --mark-front-1: currentColor;
+  --mark-front-2: currentColor;
+  --mark-front-3: currentColor;
+}
+
+.site .app-tile {
+  --mark-rear-1: #eeefff;
+  --mark-rear-2: #c4c8ff;
+  --mark-rear-3: #8d91ed;
+  --mark-front-1: #fff;
+  --mark-front-2: #f2f3ff;
+  --mark-front-3: #b9c0fb;
+}
+
+.glass-frame {
+  padding: 7px;
+  background: light-dark(#ffffff54, #eaeaf02e);
+  border: 1px solid #ffffff65;
+  border-radius: 24px;
+  box-shadow:
+    0 40px 72px -35px #0e0e123f,
+    0 6px 20px -4px #0e0e121f;
+  backdrop-filter: blur(14px);
+}
+
+.site .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding-inline: 1.4rem;
+  min-height: 3.125rem;
+  border-radius: 100px;
+  font-size: 1rem;
+  font-weight: 580;
+  letter-spacing: -0.015em;
+  color: var(--action-fg);
+  background: var(--action-bg);
+  box-shadow:
+    inset 0 1px 0 #ffffff20,
+    0 1px 3px #11111219,
+    0 6px 12px -5px #11111236;
+  transition:
+    background-color 0.2s,
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+.site .action:hover {
+  background: var(--action-hover);
+  transform: translateY(-2px);
+}
+.site .action:active {
+  transform: translateY(0);
+}
+.site .action[href='/download']:is(:hover, :focus-visible) > svg {
+  animation: receive 0.48s ease;
+}
+@keyframes receive {
+  32% {
+    translate: 0 3px;
+  }
+  65% {
+    translate: 0 -1px;
+  }
+}
+.site .action.secondary {
+  color: var(--sky-ink);
+  background: light-dark(#fffcf67a, #ffffff12);
+  box-shadow:
+    inset 0 0 0 1px light-dark(#17191f38, #ffffff5e),
+    inset 0 1px 1px #ffffff38;
+  backdrop-filter: blur(10px);
+}
+.site .action.secondary:hover {
+  background: light-dark(#fffaf2c9, #ffffff25);
+}
+
+.site h2 {
+  font-family: var(--font-sans);
+  font-weight: 570;
+  font-size: clamp(2.375rem, 4.5vw, 3.625rem);
+  line-height: 1.06;
+  letter-spacing: -0.044em;
+  text-wrap: balance;
+}
+
+/* Keep the serif for the titles set against the sky. */
+.site h1,
+.site .closing h2 {
+  font-family: var(--editorial);
+  font-weight: 450;
+  font-size: clamp(2.6rem, 5vw, 4.25rem);
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  word-spacing: 0.015em;
+  text-wrap: balance;
+}
+
+.site .section {
+  margin-block-start: var(--section-gap);
+}
+
+.site p.intro {
+  max-width: 34rem;
+  font-size: clamp(1.05rem, 1.4vw, 1.2rem);
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  color: var(--color-ink-2);
+  text-wrap: pretty;
+}
+
+.showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 7%;
+}
+.showcase .intro {
+  margin-top: 1.5rem;
+}
+.showcase .demo-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--color-ink-3);
+  font-size: 0.96rem;
+  font-weight: 510;
+  margin-top: 1.75rem;
+}
+.showcase .demo-hint svg {
+  flex-shrink: 0;
+  color: var(--color-lavender);
+}
+@media (scripting: none) {
+  .showcase .demo-hint {
+    display: none;
+  }
+}
+@media (max-width: 55rem) {
+  .showcase {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .showcase .intro,
+  .showcase .demo-hint {
+    margin-top: 1.15rem;
+  }
+}
+
+.site button,
+.site summary {
+  cursor: pointer;
+}
+
+/* The same senders appear throughout the product tour. */
+.site .app .sender-tile[data-portrait] {
+  border-radius: 50%;
+  color: transparent;
+  background: url('/portraits.webp') var(--portrait) / 300% 200%;
+  box-shadow: inset 0 0 0 1px #17191f12;
+}
+
+/* Stack the sender and subject on narrow screens in both the preview and live demo. */
+@media (max-width: 36rem) {
+  .site .app .mail-row {
+    display: grid;
+    grid-template-columns: 5px minmax(0, 1fr) auto;
+    padding: 6px 13px;
+    gap: 0 10px;
+  }
+  .site .app .mail-row .sender {
+    width: auto;
+  }
+  .site .app .mail-row .sender-tile {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    width: 30px;
+    height: 30px;
+  }
+  .site .mail-row .sender .truncate,
+  .site .mail-row .content {
+    margin-left: 40px;
+  }
+  .site .mail-row .content {
+    grid-area: 2 / 2 / 3 / -1;
+    font-size: 12px;
+  }
+  .site .mail-row .dot {
+    grid-row: span 2;
+  }
+  .site .mail-row .meta {
+    gap: 0.45rem;
+  }
+  .site .mail-row .star:empty {
+    display: none;
+  }
+  .site .mail-row time {
+    width: auto;
+  }
+}
+
+/* A shallower slice of the home panorama keeps the next action in view. */
+.scenery {
+  color: var(--sky-ink);
+  text-align: center;
+  background: light-dark(#c5d5ef, #0d224d) var(--sky) center 52% / max(100%, 65rem) 128% no-repeat;
+  padding: clamp(8.5rem, 11vw, 10.5rem) 1.25rem clamp(9rem, 12vw, 13rem);
+}
+.site .scenery h1 {
+  font-size: clamp(min(14vw, 3.2rem), 7vw, 6.75rem);
+  line-height: 1;
+  font-variation-settings: 'opsz' 48;
+  letter-spacing: -0.04em;
+}
+.scenery p {
+  margin: 0.6rem auto 0;
+  max-width: 35rem;
+  color: var(--sky-muted);
+  font-size: clamp(1.075rem, 1.45vw, 1.3rem);
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+@media (max-width: 48rem) {
+  .scenery {
+    padding-block: 7.5rem 8.5rem;
+    background-size: max(126%, 44rem) 112%;
+  }
+  .scenery p {
+    max-width: 25rem;
+  }
+}
+@media (max-width: 36rem) {
+  .scenery {
+    background-size: max(192%, 42rem) 100%;
+  }
+}

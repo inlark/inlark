@@ -2,14 +2,11 @@
 import { Download } from '@inlark/ui/icons'
 import DownloadLabel from './DownloadLabel.astro'
 import { links } from '../data/links'
-import Footer from './Footer.astro'
 ---
 
 <section class="closing section">
   <div class="wrap">
-    <h2>
-      Good&nbsp;morning, <em>inbox.</em>
-    </h2>
+    <h2 data-greeting>Good&nbsp;morning, inbox.</h2>
     <p>Free and open source for Linux, Windows, and macOS.</p>
     <a href={links.download} class="action">
       <Download size={19} strokeWidth={2} />
@@ -17,10 +14,6 @@ import Footer from './Footer.astro'
     </a>
   </div>
 </section>
-
-<div class="footer-band">
-  <Footer horizon />
-</div>
 
 <style>
   .closing {
@@ -37,22 +30,16 @@ import Footer from './Footer.astro'
     position: absolute;
     inset: -1px 0;
     z-index: -1;
-    background: linear-gradient(var(--color-night), transparent 35%, transparent 85%, #0d1d39);
+    background: linear-gradient(var(--color-night), transparent 35%, transparent 80%, #111112);
   }
   .closing h2 {
-    font-size: clamp(min(3rem, 13vw), 5.8vw, 5.6rem);
+    font-size: clamp(min(3rem, 13vw), 5.3vw, 5.25rem);
   }
   p {
     margin: 0.8rem auto 1.75rem;
     font-size: 1.125rem;
     text-wrap: balance;
     color: var(--sky-muted);
-  }
-  .footer-band {
-    --color-ink: #fff;
-    --color-ink-3: #bdcbe5;
-    color: var(--color-ink);
-    background: #0d1d39;
   }
   @media (min-width: 64rem) {
     .closing {

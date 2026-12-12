@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Mail,
-  Reply,
   RefreshCw,
   Star,
   Trash2,
@@ -42,11 +41,13 @@ const say = (state: State, text: string, undoable = true) => ({
   undoable,
 })
 
-type Action = Command | 'reset' | { focus: number }
+type Action = Command | 'reset' | { focusId: string }
 
 function reduce(state: State, command: Action): State {
-  if (typeof command === 'object')
-    return { ...state, focus: clamp(command.focus, state.items.length) }
+  if (typeof command === 'object') {
+    const focus = state.items.findIndex((item) => item.id === command.focusId)
+    return focus < 0 ? state : { ...state, focus }
+  }
   if (command === 'reset') return { ...start, toast: say(state, 'Demo inbox restored', false) }
   if (command === 'undo') {
     const previous = state.history.at(-1)
@@ -193,7 +194,7 @@ export function KeyboardDemo() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (target.closest('dialog, input, textarea, select, [contenteditable="true"]')) return
       const inside = !!root.current?.contains(target)
       if (!visible && !inside) return
       const key = event.key.toLowerCase()
@@ -235,18 +236,28 @@ export function KeyboardDemo() {
                 conversation={current}
                 position={state.focus + 1}
                 total={state.items.length}
+                onCommand={run}
               />
             ) : (
               <List
                 items={state.items}
                 focus={state.focus}
                 leaving={leaving}
-                onPick={(index) => {
+                onPick={(id) => {
                   setTouched(true)
-                  if (index === state.focus) run('open')
-                  else dispatch({ focus: index })
+                  if (!pending.current && current?.id === id) return run('open')
+                  // Finish removing the previous row before looking up the one just clicked.
+                  settle()
+                  dispatch({ focusId: id })
                 }}
-                onReset={() => dispatch('reset')}
+                onReset={
+                  touched
+                    ? () => {
+                        settle()
+                        dispatch('reset')
+                      }
+                    : undefined
+                }
               />
             )}
             {!touched && (
@@ -310,8 +321,8 @@ function List({
   items: Conversation[]
   focus: number
   leaving?: string
-  onPick: (index: number) => void
-  onReset: () => void
+  onPick: (id: string) => void
+  onReset?: () => void
 }) {
   const unread = items.filter((c) => c.unread).length
   return (
@@ -321,9 +332,17 @@ function List({
         <span className="rounded-[5px] border border-(--border-strong) px-1.5 text-[10.5px] text-(--muted)">
           {unread ? unread + ' unread' : 'All read'}
         </span>
-        <span className="ml-auto text-(--muted)">
-          <RefreshCw size={14} />
-        </span>
+        {onReset && items.length > 0 && (
+          <button
+            type="button"
+            className="ml-auto text-(--muted) hover:text-(--text-strong)"
+            aria-label="Reset demo"
+            title="Reset demo"
+            onClick={onReset}
+          >
+            <RefreshCw size={14} />
+          </button>
+        )}
       </header>
       {items.length ? (
         <div className="flex-1 overflow-hidden">
@@ -331,7 +350,7 @@ function List({
             <div
               key={c.id}
               className={'demo-row' + (leaving === c.id ? ' is-leaving' : '')}
-              onClick={() => onPick(i)}
+              onClick={() => onPick(c.id)}
             >
               <MailRow conversation={c} focused={i === focus} />
             </div>
@@ -339,11 +358,20 @@ function List({
         </div>
       ) : (
         <div className="grid flex-1 place-items-center text-center">
-          <div>
-            <div className="mx-auto mb-4 grid size-11 place-items-center rounded-full bg-(--surface) text-(--accent)">
-              <Mail size={20} />
-            </div>
-            <p className="text-[15px] font-medium text-(--text-strong)">You’re all caught up</p>
+          <div className="rise">
+            <button
+              type="button"
+              className="postcard-reward"
+              data-postcard
+              aria-haspopup="dialog"
+              aria-controls="postcard"
+            >
+              <img src="/attachments/airmail.webp" alt="" width={100} height={67} />
+              Open your postcard
+            </button>
+            <p className="text-[15px] font-medium text-(--text-strong)">
+              Inbox zero. You’re all caught up.
+            </p>
             <p className="mt-1 text-[12px] text-(--muted)">
               Press <span className="app-kbd">Z</span> to undo, or{' '}
               <button type="button" onClick={onReset} className="text-(--accent) hover:underline">
@@ -362,33 +390,77 @@ function Reader({
   conversation: c,
   position,
   total,
+  onCommand,
 }: {
   conversation: Conversation
   position: number
   total: number
+  onCommand: (command: Command) => void
 }) {
   const account = accountById[c.account]
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-(--border) px-4 py-2.5 text-(--muted)">
-        <span className="flex items-center gap-1.5 text-[12px] text-(--secondary)">
+      <header className="reader-tools flex items-center gap-1 border-b border-(--border) px-2 py-2 text-(--muted)">
+        <button
+          type="button"
+          className="flex items-center gap-1.5 text-[12px] text-(--secondary)"
+          onClick={() => onCommand('close')}
+        >
           <ArrowLeft size={14} /> Inbox <span className="app-kbd ml-1">Esc</span>
-        </span>
-        <span className="h-4 w-px bg-(--border-strong)" />
-        <Archive size={15} />
-        <Trash2 size={15} />
-        <Star
-          size={15}
-          className={c.starred ? 'text-(--star)' : ''}
-          fill={c.starred ? 'currentColor' : 'none'}
-        />
-        <span className="ml-auto flex items-center gap-3 text-[11px]">
-          {position} of {total}
-          <ChevronUp size={14} />
-          <ChevronDown size={14} />
+        </button>
+        <span className="mx-1 h-4 w-px bg-(--border-strong)" />
+        <button
+          type="button"
+          aria-label="Archive message"
+          title="Archive (E)"
+          onClick={() => onCommand('archive')}
+        >
+          <Archive size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label="Trash message"
+          title="Trash (#)"
+          onClick={() => onCommand('trash')}
+        >
+          <Trash2 size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label="Star message"
+          aria-pressed={!!c.starred}
+          title="Toggle star (S)"
+          onClick={() => onCommand('star')}
+        >
+          <Star
+            size={15}
+            className={c.starred ? 'text-(--star)' : ''}
+            fill={c.starred ? 'currentColor' : 'none'}
+          />
+        </button>
+        <span className="ml-auto flex items-center gap-1 text-[11px]">
+          <span className="mr-1 whitespace-nowrap @max-[370px]:hidden">
+            {position} of {total}
+          </span>
+          <button
+            type="button"
+            aria-label="Previous message"
+            disabled={position === 1}
+            onClick={() => onCommand('previous')}
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next message"
+            disabled={position === total}
+            onClick={() => onCommand('next')}
+          >
+            <ChevronDown size={14} />
+          </button>
         </span>
       </header>
-      <article className="demo-reader flex-1 overflow-hidden px-8 pt-6">
+      <article key={c.id} className="demo-reader flex-1 overflow-hidden px-8 pt-6">
         <div className="flex items-center gap-2 text-[11px] text-(--muted)">
           <AccountMark account={account} size={13} /> {account.name}
           <span className="text-(--faint)">·</span> Conversation
@@ -409,10 +481,14 @@ function Reader({
             <p key={i}>{p}</p>
           ))}
         </div>
-        <div className="mt-6 ml-[34px] flex items-center gap-2.5 rounded-[10px] border border-(--border-strong) bg-(--surface) px-4 py-3 text-[12.5px] text-(--secondary)">
-          <Reply size={15} /> Reply to {c.sender.split(' ')[0]}
-          <span className="app-kbd ml-auto">R</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => onCommand('unread')}
+          className="my-5 ml-[34px] flex items-center gap-2.5 rounded-[10px] border border-(--border-strong) bg-(--surface) px-3 py-2 text-[12.5px] text-(--secondary) hover:bg-(--hover)"
+        >
+          <Mail size={15} /> Mark unread
+          <span className="app-kbd">U</span>
+        </button>
       </article>
     </div>
   )

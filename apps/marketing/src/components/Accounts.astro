@@ -1,0 +1,208 @@
+---
+import { Check, Inbox, Reply } from '@inlark/ui/icons'
+import { accountById, inbox } from '../data/mail'
+import { AccountMark, SenderTile } from './mail/MailRow'
+
+const replies = [
+  { id: 'maya', text: 'Good call, Maya. I’ll send the updated layout this afternoon.' },
+  { id: 'alex', text: 'Thursday at ten sounds perfect. See you there!' },
+  { id: 'meetup', text: 'I’d love a slot, Lena. How about a talk on building a mail client?' },
+].map(({ id, text }) => {
+  const message = inbox.find((item) => item.id === id)!
+  return { message, text, account: accountById[message.account] }
+})
+---
+
+<section class="wrap section showcase reveal" id="accounts" aria-labelledby="accounts-heading">
+  <div>
+    <h2 id="accounts-heading">Always the right address.</h2>
+    <p class="intro">
+      Read work and personal mail together, or focus on one account. Your replies go out from the
+      account that received the message.
+    </p>
+    <p class="demo-hint">
+      <Reply size={18} /> Pick a message to preview your reply.
+    </p>
+  </div>
+  <div class="app" data-replies>
+    <div class="frame">
+      <div class="list">
+        <div class="label">
+          <Inbox size={17} /> All accounts
+        </div>
+        <div role="group" aria-label="Sample messages">
+          {replies.map(({ message, account }, index) => (
+            <button type="button" aria-pressed={index === 0} disabled>
+              <SenderTile name={message.sender} tint={message.tint} />
+              <span class="summary">
+                <strong>{message.sender}</strong>
+                <span class="truncate">{message.subject}</span>
+              </span>
+              <span class="recipient">
+                <AccountMark account={account} size={15} /> {account.name}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+    <div class="draft" aria-live="polite" aria-atomic="true">
+      {replies.map(({ message, account, text }, index) => (
+        <div data-draft hidden={index !== 0}>
+          <div class="from">
+            <span>From</span>
+            <AccountMark account={account} size={16} />
+            <strong>{account.email}</strong>
+          </div>
+          <div class="to">
+            <Reply size={15} /> {message.sender}
+            <span>
+              <Check size={14} /> Draft saved
+            </span>
+          </div>
+          <p>{text}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+<script>
+  const samples = document.querySelectorAll<HTMLButtonElement>('[data-replies] button')
+  const drafts = document.querySelectorAll<HTMLElement>('[data-draft]')
+  samples.forEach((sample, index) => {
+    sample.disabled = false
+    sample.addEventListener('click', () => {
+      samples.forEach((button, i) => {
+        button.setAttribute('aria-pressed', String(index === i))
+        drafts[i].hidden = index !== i
+      })
+    })
+  })
+</script>
+<style>
+  .list {
+    border-radius: 15px;
+    background: var(--bg);
+    padding: 0 0.6rem 3.25rem;
+  }
+  .label,
+  .recipient,
+  .from,
+  .to,
+  .to span {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+  .label {
+    padding: 1.15rem 0.95rem 0.75rem;
+    color: var(--text-strong);
+    font-weight: 580;
+    font-size: 0.9rem;
+  }
+  button {
+    display: flex;
+    gap: 0.9rem;
+    text-align: left;
+    width: 100%;
+    align-items: center;
+    padding: 0.85rem 1rem;
+    border-radius: 9px;
+    color: var(--secondary);
+    transition: background-color 0.18s;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  button:enabled:hover {
+    background: var(--hover);
+  }
+  button[aria-pressed='true'] {
+    background: var(--selected);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+  .app :global(.sender-tile) {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .summary {
+    min-width: 0;
+    display: grid;
+  }
+  strong {
+    color: var(--text-strong);
+    font-weight: 570;
+    font-size: 0.875rem;
+  }
+  .recipient {
+    flex-shrink: 0;
+    margin-left: auto;
+    font-size: 0.75rem;
+  }
+  .draft {
+    position: relative;
+    margin: -2.35rem 6% 0;
+    background: var(--raised);
+    border-radius: 13px;
+    padding: 0 1.35rem 1.2rem;
+    box-shadow:
+      0 0 0 1px var(--border-strong),
+      0 1rem 2.5rem -0.75rem var(--shadow);
+  }
+  .from {
+    padding-block: 0.95rem;
+    border-bottom: 1px solid var(--border-strong);
+    color: var(--secondary);
+  }
+  .from strong {
+    color: var(--accent);
+  }
+  .to {
+    padding-top: 1rem;
+    font-size: 0.79rem;
+    color: var(--secondary);
+  }
+  .to span {
+    gap: 0.25rem;
+    margin-left: auto;
+    font-size: 0.72rem;
+  }
+  .to span :global(svg) {
+    color: var(--green);
+  }
+  .draft p {
+    margin-top: 0.55rem;
+    font-size: 0.9rem;
+    min-height: 3em;
+    text-wrap: pretty;
+  }
+  [data-draft]:not([hidden]) {
+    animation: reply-in 0.3s var(--ease-out-expo);
+  }
+  @keyframes reply-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(3px);
+    }
+  }
+  @media (max-width: 32rem) {
+    button {
+      padding: 0.75rem 0.6rem;
+      gap: 0.65rem;
+    }
+    .recipient {
+      font-size: 0;
+      gap: 0;
+    }
+    .draft {
+      margin-inline: 3%;
+      padding-inline: 1rem;
+    }
+    .from strong {
+      font-size: 0.8rem;
+    }
+    .draft p {
+      min-height: 4.5em;
+    }
+  }
+</style>

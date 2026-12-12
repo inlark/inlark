@@ -3,11 +3,9 @@ import { Plus } from '@inlark/ui/icons'
 import { links } from '../data/links'
 ---
 
-<section class="section wrap" id="faq">
+<section class="section wrap" id="faq" aria-labelledby="faq-title">
   <div class="questions">
-    <h2>
-      Good to <em>know.</em>
-    </h2>
+    <h2 id="faq-title">Good to know.</h2>
     <div class="answers">
       <details>
         <summary>
@@ -21,12 +19,21 @@ import { links } from '../data/links'
       </details>
       <details id="setup">
         <summary>
-          Can I use my existing email address? <Plus size={19} />
+          Can I try inlark alongside my current email app? <Plus size={19} />
         </summary>
         <p>
-          Yes, if your provider supports JMAP or IMAP with SMTP. Self-hosted servers work too. Enter
-          your address and inlark shows you the settings it finds before asking for your password.
-          You can also enter them by hand.
+          Yes. Your mail stays with your provider, so you can keep using your current app or
+          webmail. Changes you make in inlark, like archiving or deleting mail, sync back to the
+          same mailbox.
+        </p>
+      </details>
+      <details>
+        <summary>
+          Can I connect my own mail server? <Plus size={19} />
+        </summary>
+        <p>
+          Yes. inlark supports JMAP and IMAP with SMTP. Enter your email address to look up your
+          server settings, review them, or fill them in by hand.
         </p>
       </details>
       <details>
@@ -44,9 +51,20 @@ import { links } from '../data/links'
           Where are my passwords stored? <Plus size={19} />
         </summary>
         <p>
-          Remembered passwords go in your operating system’s keyring. If one isn’t available, you
-          can keep a login just for the session or save it in an unencrypted file that only your
-          user account can read.
+          If you ask inlark to remember a password, it saves it on your computer and uses your
+          operating system to encrypt it. If that protection isn’t available, you can sign in just
+          for the session or save the password in an unencrypted file that only your user account
+          can read.
+        </p>
+      </details>
+      <details id="reliability">
+        <summary>
+          What if I lose my connection while writing or sending? <Plus size={19} />
+        </summary>
+        <p>
+          inlark saves drafts on your device as you type. If the connection drops before your server
+          confirms a send, inlark marks it as unconfirmed so you can check your Sent folder before
+          deciding whether to send it again.
         </p>
       </details>
       <details>
@@ -64,12 +82,19 @@ import { links } from '../data/links'
 </section>
 
 <style>
+  #faq {
+    scroll-margin-top: 2rem;
+  }
   .questions {
-    display: grid;
-    grid-template-columns: 2fr 3fr;
-    gap: 2rem;
-    padding-top: clamp(3rem, 6vw, 5.5rem);
-    border-top: 1px solid var(--color-line);
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+  h2 {
+    text-align: center;
+    margin-bottom: clamp(2rem, 4vw, 3.25rem);
+  }
+  .answers {
+    border-top: 1px solid var(--color-line-strong);
   }
   details {
     border-bottom: 1px solid var(--color-line-strong);
@@ -96,6 +121,19 @@ import { links } from '../data/links'
   details[open] summary :global(svg) {
     transform: rotate(45deg);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: clip;
+      transition:
+        height 0.25s ease,
+        content-visibility 0.25s allow-discrete;
+    }
+    details[open]::details-content {
+      height: auto;
+    }
+  }
   p {
     color: var(--color-ink-2);
     line-height: 1.6;
@@ -111,10 +149,6 @@ import { links } from '../data/links'
     color: var(--color-lavender);
   }
   @media (max-width: 49rem) {
-    .questions {
-      grid-template-columns: 1fr;
-      gap: 1.2rem;
-    }
     p {
       padding-right: 1rem;
     }

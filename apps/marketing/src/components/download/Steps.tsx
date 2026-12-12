@@ -11,7 +11,7 @@ interface Step {
 }
 
 const Path = ({ children }: { children: ReactNode }) => (
-  <code className="rounded bg-ink/[0.06] px-1 py-0.5 font-mono text-[0.85em] break-all text-ink">
+  <code className="rounded bg-ink/[0.06] px-1 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere] text-ink">
     {children}
   </code>
 )
@@ -207,21 +207,21 @@ export function Steps({ download }: { download: Download }) {
   const os = download.build.os
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-12 sm:pt-16">
-        <h2 className="statement">Up and running in a minute.</h2>
+      <div className="download-heading">
+        <h2>Set up inlark.</h2>
         <p className="flex items-center gap-2 text-sm text-ink-3">
           <OsIcon os={os} size={16} />
           {osNames[os]} · {download.build.label}
         </p>
       </div>
-      <ol className="mt-10 grid gap-4 md:grid-cols-3">
+      <ol className="mt-9 grid gap-5 lg:grid-cols-3">
         {list.map((step, i) => (
           <li
             key={download.build.id + i}
             className="card step row-span-2 grid grid-rows-subgrid gap-0 p-2"
             style={{ '--i': i } as CSSProperties}
           >
-            <div className="visual relative min-h-48 overflow-hidden rounded-[0.55rem] border border-line bg-black/30 p-3 light:bg-ink/[0.03]">
+            <div className="visual relative min-h-48 overflow-hidden rounded-xl border border-line p-3">
               {step.visual}
             </div>
             <div className="px-4 pt-5 pb-5">

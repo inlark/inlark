@@ -1,0 +1,190 @@
+---
+interface Props {
+  sections: { id: string; label: string }[]
+}
+
+const { sections } = Astro.props
+---
+
+<main class="article">
+  <header class="scenery">
+    <div class="rise">
+      <h1>
+        <slot name="title" />
+      </h1>
+      <p>
+        <slot name="summary" />
+      </p>
+    </div>
+  </header>
+  <div class="wrap reading-layout">
+    <slot name="notice" />
+    <nav class="article-nav" aria-label="On this page">
+      <p>On this page</p>
+      <ul>
+        {sections.map(({ id, label }) => (
+          <li>
+            <a href={'#' + id}>{label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+    <div class="text-column">
+      <slot />
+    </div>
+  </div>
+</main>
+
+<script>
+  const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>('.article-nav a'))
+  const targets = anchors.map((link) => document.getElementById(link.hash.slice(1))!)
+  let current = -1
+  function highlightSection() {
+    // At the bottom the last heading may never reach the top of the window.
+    const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2
+    const index = bottom
+      ? targets.length - 1
+      : Math.max(
+          0,
+          targets.findLastIndex((el) => el.getBoundingClientRect().top <= 130),
+        )
+    if (index === current) return
+    anchors[current]?.removeAttribute('aria-current')
+    anchors[index].setAttribute('aria-current', 'location')
+    current = index
+  }
+  highlightSection()
+  window.addEventListener('scroll', highlightSection, { passive: true })
+  window.addEventListener('resize', highlightSection)
+</script>
+
+<style>
+  .reading-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 0.34fr) minmax(0, 1fr);
+    gap: clamp(2.5rem, 7vw, 7rem);
+    padding-block: clamp(4.5rem, 6vw, 6rem) clamp(6rem, 10vw, 10rem);
+  }
+  .article-nav {
+    position: sticky;
+    top: 7rem;
+    align-self: start;
+  }
+  .article-nav p {
+    font-size: 0.85rem;
+    color: var(--color-ink-3);
+    margin-bottom: 1rem;
+    font-weight: 520;
+  }
+  .article-nav a {
+    display: block;
+    padding: 0.5rem 0 0.5rem 1rem;
+    border-left: 2px solid var(--color-line);
+    color: var(--color-ink-2);
+    font-size: 1.025rem;
+    transition:
+      color 0.18s,
+      border-color 0.18s;
+  }
+  .article-nav a:hover,
+  .article-nav a[aria-current] {
+    color: var(--color-ink);
+    border-color: var(--color-lavender);
+  }
+  .article-nav a[aria-current] {
+    font-weight: 600;
+  }
+  .text-column {
+    color: var(--color-ink-2);
+    font-size: clamp(1.025rem, 1.25vw, 1.125rem);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+  .text-column :global(section + section) {
+    margin-top: clamp(3.75rem, 6vw, 5.5rem);
+    padding-top: clamp(2rem, 4vw, 3.75rem);
+    border-top: 1px solid var(--color-line-strong);
+  }
+  .text-column :global(h2) {
+    scroll-margin-top: 1.5rem;
+    color: var(--color-ink);
+    font-size: clamp(2rem, 3.5vw, 2.75rem);
+    margin-bottom: 1.5rem;
+    letter-spacing: -0.04em;
+  }
+  .text-column :global(h3) {
+    margin-bottom: 0.4rem;
+    color: var(--color-ink);
+    font-size: 1.2rem;
+    line-height: 1.35;
+    font-weight: 620;
+    letter-spacing: -0.02em;
+  }
+  .text-column :global(p + p) {
+    margin-top: 1.2em;
+  }
+  .text-column :global(.topic) {
+    margin-top: 2.25rem;
+  }
+  .text-column :global(.link) {
+    color: var(--color-lavender);
+    font-weight: 510;
+  }
+  .text-column :global(.link:hover) {
+    color: var(--color-ink);
+  }
+  .text-column :global(dl) {
+    margin-block: 1.8rem;
+  }
+  .text-column :global(dl > div) {
+    display: grid;
+    grid-template-columns: minmax(10rem, 30%) minmax(0, 1fr);
+    column-gap: 1.5rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--color-line);
+    font-size: 1.025rem;
+    line-height: 1.55;
+  }
+  .text-column :global(dt) {
+    color: var(--color-ink);
+    font-weight: 580;
+  }
+  @media (max-width: 48rem) {
+    .reading-layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2.8rem;
+      padding-block: 2rem 5rem;
+    }
+    .article-nav {
+      position: static;
+      padding-bottom: 1.6rem;
+      border-bottom: 1px solid var(--color-line);
+    }
+    .article-nav p {
+      margin-bottom: 0.6rem;
+    }
+    .article-nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 1.25rem;
+      row-gap: 0.2rem;
+    }
+    .article-nav a,
+    .article-nav a[aria-current] {
+      padding: 0.3rem 0;
+      border-left: 0;
+      font-size: 0.95rem;
+      font-weight: 530;
+      color: var(--color-lavender);
+      text-decoration: underline;
+      text-decoration-color: var(--color-line-strong);
+      text-underline-offset: 0.3em;
+    }
+  }
+  @media (max-width: 36rem) {
+    .text-column :global(dl > div) {
+      grid-template-columns: 1fr;
+      gap: 0.3rem;
+    }
+  }
+</style>

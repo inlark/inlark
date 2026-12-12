@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUpRight,
@@ -15,11 +15,10 @@ import {
   type BuildId,
   type Release,
 } from '../../data/release'
-import { links } from '../../data/links'
 import { detectPlatform, isMobile, recommend, type Recommendation } from '../../lib/platform'
 import { Builds, formatSize } from './Builds'
 import { useCopied } from './CodeBlock'
-import { AppTile, BuildIcon } from './icons'
+import { AppTile } from './icons'
 import { Mobile } from './Mobile'
 import { Steps } from './Steps'
 
@@ -58,8 +57,6 @@ const alternativeLabel: Record<BuildId, string> = {
 
 const released = (date: string) =>
   new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date))
-
-const delay = (seconds: number) => ({ '--delay': seconds + 's' }) as CSSProperties
 
 export function DownloadPage({ initial }: { initial: Release }) {
   const [release, setRelease] = useState(initial)
@@ -110,8 +107,8 @@ export function DownloadPage({ initial }: { initial: Release }) {
     // A file downloads and its status sits at the top. Commands live in the steps below.
     requestAnimationFrame(() =>
       next.file
-        ? window.scrollTo({ top: 0, behavior: 'smooth' })
-        : document.getElementById('install')?.scrollIntoView({ behavior: 'smooth' }),
+        ? window.scrollTo({ top: 0 })
+        : document.getElementById('install')?.scrollIntoView(),
     )
   }
 
@@ -124,12 +121,15 @@ export function DownloadPage({ initial }: { initial: Release }) {
 
   return (
     <>
-      <div className="mobile-view pt-28 pb-20">
+      <div className="mobile-view">
         <Mobile />
-        <div className="mx-auto mt-14 max-w-md px-6 text-center">
+        <div className="mx-auto mt-9 max-w-md px-6 text-center">
           <button
             type="button"
-            onClick={() => setMobileBuilds((open) => !open)}
+            onClick={() => {
+              setMobileBuilds((open) => !open)
+              setSelected(null)
+            }}
             className="text-sm text-ink-3 underline decoration-ink-3/40 underline-offset-4 transition-colors hover:text-ink-2"
             aria-expanded={mobileBuilds}
           >
@@ -138,62 +138,53 @@ export function DownloadPage({ initial }: { initial: Release }) {
         </div>
         {mobileBuilds && (
           <div className="wrap mt-8">
-            <Builds release={release} selected={null} onChoose={() => {}} />
+            <Builds release={release} selected={selected} onChoose={(b) => choose(b, !b.file)} />
           </div>
         )}
       </div>
 
       <div className="desktop-view">
-        <section className="relative px-5 pt-36 text-center sm:pt-44">
+        <section className="download-hero">
           <div
             key={phase === 'detecting' ? 'pending' : 'resolved'}
-            className={'mx-auto max-w-2xl ' + (phase === 'detecting' ? 'pending' : '')}
+            className={phase === 'detecting' ? 'pending' : ''}
           >
-            <AppTile size={64} className="rise mx-auto" />
-            <h1 className="display rise mt-12 text-[clamp(2.5rem,6vw,4.5rem)]" style={delay(0.06)}>
-              {build ? (
-                <>
-                  inlark <span className="text-ink-3">for</span> {osNames[build.os]}
-                </>
-              ) : (
-                'Download inlark'
-              )}
-            </h1>
-            <p className="lede rise mx-auto mt-6 max-w-lg text-balance" style={delay(0.12)}>
-              {phase === 'started'
-                ? 'Your download has started. Here’s how to install it.'
-                : build
-                  ? 'Free and open source, and set up in a minute.'
-                  : 'Free and open source for Linux, Windows, and macOS. Choose the build for your computer.'}
-            </p>
-            <p className="rise mt-4 text-[0.8125rem] text-ink-3" style={delay(0.16)}>
-              {meta}
-            </p>
+            <div className="scenery">
+              <h1 className="rise">
+                {build ? `inlark for ${osNames[build.os]}.` : 'Download inlark.'}
+              </h1>
+              <p className="rise" aria-live="polite">
+                {phase === 'started'
+                  ? 'Your download has started. Here’s how to install it.'
+                  : build
+                    ? 'Free and open source. Ready in a few steps.'
+                    : 'Free and open source for Linux, Windows, and macOS. Choose the build for your computer.'}
+              </p>
+            </div>
 
             {download && (
-              <div className="rise mx-auto mt-10 max-w-xl" style={delay(0.2)}>
-                <div className="card flex items-center gap-4 p-3 pr-3 text-left sm:p-4">
-                  <span className="grid size-12 shrink-0 place-items-center rounded-[0.625rem] border border-line bg-ink/[0.035] text-ink-2">
-                    <BuildIcon build={download.build} size={22} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-[0.82rem] text-ink">
-                      {download.file ?? `Install with ${download.build.label}`}
-                    </p>
-                    <p className="mt-1 truncate text-sm text-ink-3">
-                      {download.build.label}
-                      {download.size ? ' · ' + formatSize(download.size) : ''}
-                      {download.build.file ? '' : ' · ' + download.build.detail}
-                    </p>
+              <div className="package rise">
+                <div className="glass-frame">
+                  <div className="package-info">
+                    <AppTile size={52} />
+                    <div className="min-w-0 flex-1 text-left">
+                      <p className="font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
+                        {download.file ?? `Install with ${download.build.label}`}
+                      </p>
+                      <p className="mt-1 text-sm text-ink-3">
+                        {download.build.file ? download.build.label : download.build.detail}
+                        {download.size ? ' · ' + formatSize(download.size) : ''} · v
+                        {release.version}
+                      </p>
+                    </div>
+                    <HeroAction
+                      phase={phase}
+                      download={download}
+                      onDownload={() => choose(download.build, false)}
+                    />
                   </div>
-                  <HeroAction
-                    phase={phase}
-                    download={download}
-                    onDownload={() => choose(download.build, false)}
-                  />
                 </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-ink-3">
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 text-[0.9375rem] text-ink-3">
                   {phase === 'started' && download.file && (
                     <a
                       href={download.url}
@@ -256,7 +247,7 @@ export function DownloadPage({ initial }: { initial: Release }) {
                   <button
                     type="button"
                     onClick={() => copyDigest(download.digest!)}
-                    className="mt-4 font-mono text-[0.68rem] tracking-wide text-ink-3 transition-colors hover:text-ink-2"
+                    className="mt-4 text-[0.825rem] text-ink-3 underline-offset-4 hover:underline transition-colors hover:text-ink-2"
                     title={download.digest}
                   >
                     {copiedDigest ? 'SHA-256 copied' : 'Copy SHA-256 checksum'}
@@ -266,16 +257,19 @@ export function DownloadPage({ initial }: { initial: Release }) {
             )}
           </div>
         </section>
+      </div>
 
-        {download && phase !== 'detecting' && (
-          <section id="install" className="wrap -scroll-mt-20 pt-28 sm:-scroll-mt-24 sm:pt-36">
-            <Steps key={download.build.id} download={download} />
-          </section>
-        )}
+      {download && phase !== 'detecting' && (
+        <section id="install" className="wrap download-section">
+          <Steps key={download.build.id} download={download} />
+        </section>
+      )}
 
-        <section id="all" className="wrap -scroll-mt-20 pt-28 sm:-scroll-mt-24 sm:pt-36">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-line pt-12 sm:pt-16">
-            <h2 className="statement">{build ? 'Something else?' : 'Choose your system.'}</h2>
+      <section id="all" className="wrap desktop-view download-section">
+        <div className="download-heading">
+          <h2>All downloads.</h2>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink-3">
+            {meta}
             <a
               href={release.url}
               className="flex items-center gap-1.5 text-sm text-ink-2 transition-colors hover:text-ink"
@@ -283,19 +277,11 @@ export function DownloadPage({ initial }: { initial: Release }) {
               Release notes <ArrowUpRight size={14} />
             </a>
           </div>
-          <div className="mt-10">
-            <Builds release={release} selected={selected} onChoose={(b) => choose(b)} />
-          </div>
-          <p className="mt-8 max-w-2xl text-[0.92rem] leading-relaxed text-ink-3">
-            <span className="text-lavender">inlark {release.version} is an early preview.</span> Try
-            it alongside your current client while it matures, and{' '}
-            <a href={links.issues} className="link">
-              tell us what breaks
-            </a>
-            .
-          </p>
-        </section>
-      </div>
+        </div>
+        <div className="mt-10">
+          <Builds release={release} selected={selected} onChoose={(b) => choose(b)} />
+        </div>
+      </section>
     </>
   )
 }
@@ -311,7 +297,7 @@ function HeroAction({
 }) {
   if (!download.build.file)
     return (
-      <a href="#install" className="btn btn-ghost h-10 shrink-0 rounded-lg px-3.5 text-sm">
+      <a href="#install" className="action shrink-0">
         See steps <ArrowDown size={15} />
       </a>
     )
@@ -323,16 +309,12 @@ function HeroAction({
     )
   if (phase === 'started')
     return (
-      <span className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-leaf/10 px-3 text-sm text-leaf">
+      <span className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-leaf/10 px-4 text-sm font-medium text-leaf">
         <Check size={16} /> Downloading
       </span>
     )
   return (
-    <a
-      href={download.url}
-      onClick={onDownload}
-      className="btn btn-primary h-10 shrink-0 rounded-lg px-4 text-sm"
-    >
+    <a href={download.url} onClick={onDownload} className="action shrink-0">
       <DownloadIcon size={16} /> Download
     </a>
   )
