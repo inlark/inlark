@@ -1,258 +1,192 @@
 ---
-import { LockKeyhole, ShieldCheck, UserRound, WifiOff } from '@inlark/ui/icons'
-import { AppTile } from './download/icons'
+import { ArrowUpRight, Plus } from '@inlark/ui/icons'
+import { Mark } from './Mark'
+import { links } from '../data/links'
 
-const principles = [
+const details = [
   {
-    icon: UserRound,
-    title: 'No account, no middleman',
-    text: 'There’s nothing to sign up for. inlark talks to your JMAP or IMAP and SMTP server directly.',
+    title: 'Connect your existing account',
+    text: 'Enter your address to discover the server settings. Review them before signing in. inlark supports JMAP and IMAP with SMTP.',
   },
   {
-    icon: WifiOff,
-    title: 'No telemetry',
-    text: 'No analytics, no tracking, no usage reports. What happens in your inbox stays on your machine.',
+    title: 'Keep credentials on your desktop',
+    text: 'inlark uses your operating system’s keyring when available. It checks your server’s TLS certificate whenever it connects.',
   },
   {
-    icon: ShieldCheck,
-    title: 'Encryption, verified',
-    text: 'Implicit TLS or required STARTTLS, always with certificate checks and never a plaintext fallback.',
-  },
-  {
-    icon: LockKeyhole,
-    title: 'Passwords in your OS keyring',
-    text: 'Remembered passwords go into your system’s keyring. Without one, inlark asks first: session only, or an unencrypted file only your account can read.',
+    title: 'See what leaves your device',
+    text: 'inlark collects no telemetry. The privacy guide lists the external services used for features such as sender images and update checks.',
   },
 ]
 ---
 
-<section id="privacy" class="wrap mt-28 sm:mt-44">
-  <header class="reveal border-t border-line pt-12 sm:pt-16">
-    <h2 class="statement">
-      Between you and your server.{' '}
-      <span>No account to create, no cloud in the middle, no telemetry.</span>
-    </h2>
-  </header>
-
-  <!-- The route a message takes: one direct, encrypted line. The detour through someone else's
-       service is drawn as the path not taken. -->
-  <div class="route reveal mt-14 sm:mt-20" style="--delay:.08s" aria-hidden="true">
-    <div class="node">
-      <AppTile size={56} />
-      <p class="mt-4 text-[0.9375rem] font-semibold text-ink">inlark</p>
-      <p class="text-[0.8125rem] text-ink-3">on your desktop</p>
-    </div>
-
-    <div class="between">
-      <svg class="detour" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <path d="M0 100C22 -33 78 -33 100 100" vector-effect="non-scaling-stroke"></path>
-      </svg>
-      <div class="ghost">
-        <span class="ghost-node">
-          <svg
-            viewBox="0 0 24 24"
-            class="size-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-          >
-            <path
-              d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18Z"
-              stroke-linejoin="round"
-            ></path>
-          </svg>
-        </span>
-        <p class="mt-2.5 text-[0.8125rem] text-ink-3">
-          <s>inlark cloud</s>
-          <span class="max-sm:hidden"> · there isn’t one</span>
-        </p>
+<section id="privacy" class="privacy landing-wrap">
+  <div class="letter-field" aria-hidden="true">
+    <div class="envelope">
+      <div class="lining"></div>
+      <div class="flap"></div>
+      <div class="seal">
+        <Mark size={24} />
       </div>
-
-      <div class="wire">
-        <span class="pulse"></span>
-        <span class="pulse pulse-back"></span>
-      </div>
-      <span class="lock">
-        <LockKeyhole size={13} />
-      </span>
-      <p class="tls text-[0.8125rem] text-ink-2">
-        TLS<span class="max-sm:hidden">, certificate verified</span>
-      </p>
-    </div>
-
-    <div class="node">
-      <span class="grid size-14 place-items-center rounded-2xl border border-line-strong bg-night-2 text-ink-2">
-        <svg
-          viewBox="0 0 24 24"
-          class="size-6"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-        >
-          <rect x="3.5" y="4" width="17" height="7" rx="2"></rect>
-          <rect x="3.5" y="13" width="17" height="7" rx="2"></rect>
-          <path d="M7.5 7.5h.01M7.5 16.5h.01" stroke-width="2.2" stroke-linecap="round"></path>
-        </svg>
-      </span>
-      <p class="mt-4 text-[0.9375rem] font-semibold text-ink">Your server</p>
-      <p class="text-[0.8125rem] text-ink-3">
-        <span class="max-sm:hidden">mail.</span>yourdomain.com
-      </p>
     </div>
   </div>
-
-  <div class="ledger mt-16 sm:mt-24">
-    <div class="ledger-row sm:max-lg:grid-cols-2">
-      {principles.map(({ icon: Icon, title, text }, i) => (
-        <div class="cell principle reveal lg:col-span-3" style={`--delay:${i * 0.06}s`}>
-          <Icon size={18} className="text-lavender" />
-          <h3 class="title mt-5">{title}</h3>
-          <p class="copy mt-2">{text}</p>
-        </div>
+  <div class="privacy-copy">
+    <p class="eyeline">Privacy</p>
+    <h2 class="section-title">
+      Between you and
+      <br />
+      <em>your mail server.</em>
+    </h2>
+    <p>
+      inlark connects directly to your provider. Your mail stays with the account you chose, with no
+      hosted inlark service in between.
+    </p>
+    <div class="details" id="setup">
+      {details.map(({ title, text }) => (
+        <details>
+          <summary>
+            {title}
+            <Plus size={16} />
+          </summary>
+          <p>{text}</p>
+        </details>
       ))}
     </div>
+    <a class="policy-link" href={links.privacy}>
+      Read the privacy guide <ArrowUpRight size={14} />
+    </a>
   </div>
 </section>
-
 <style>
-  .route {
-    --rise: 5.5rem;
-    display: flex;
-    align-items: flex-start;
-    gap: clamp(0.75rem, 3vw, 2rem);
-    /* Room above the line for the detour and the cloud at its top. */
-    padding-top: calc(var(--rise) - 28px + 1.5rem);
+  .privacy {
+    border-top: 1px solid var(--rule);
+    padding-block: clamp(3.2rem, 6vw, 6rem);
+    display: grid;
+    grid-template-columns: 0.95fr 1fr;
+    align-items: stretch;
+    gap: clamp(2.5rem, 7vw, 7rem);
   }
-  .node {
+  .privacy-copy {
+    align-self: center;
+  }
+  .section-title {
+    margin: 1.3rem 0 0.7rem;
+  }
+  .section-title em {
+    color: var(--blue);
+  }
+  .privacy-copy > p:not(.eyeline),
+  details p {
+    font-size: 1rem;
+    line-height: 1.58;
+    color: var(--subink);
+  }
+  .details {
+    border-top: 1px solid var(--rule);
+    margin-top: 1.5rem;
+  }
+  details {
+    border-bottom: 1px solid var(--rule);
+  }
+  summary {
     display: flex;
-    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
     align-items: center;
-    text-align: center;
-    width: 8.5rem;
-    flex-shrink: 0;
+    padding: 0.85rem 0;
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 620;
   }
-  @media (max-width: 480px) {
-    .node {
-      width: 6.5rem;
-    }
+  summary::-webkit-details-marker {
+    display: none;
   }
-
-  /* The space between the two ends. The line runs at the height of their icons' centres. */
-  .between {
-    position: relative;
-    flex: 1;
-    height: 56px;
+  details[open] summary :global(svg) {
+    transform: rotate(45deg);
   }
-  .wire {
-    position: absolute;
-    inset: 28px 0 auto;
-    height: 1px;
+  details p {
+    padding-bottom: 0.85rem;
+  }
+  .policy-link {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    margin-top: 1.2rem;
+    color: var(--blue);
+    font-size: 0.88rem;
+    font-weight: 620;
+  }
+  .policy-link:hover {
+    text-decoration: underline;
+  }
+  .letter-field {
+    display: grid;
+    place-items: center;
+    min-height: 18rem;
     overflow: hidden;
-    background: color-mix(in srgb, var(--color-lavender) 45%, transparent);
+    border-radius: 0.5rem;
+    background:
+      repeating-linear-gradient(45deg, transparent 0 3px, #687db714 3px 4px),
+      light-dark(#e4e8f3, #262e46);
   }
-  /* Mail on its way: a brighter stretch of the line itself, travelling each way in turn. */
-  .pulse {
+  .envelope {
+    position: relative;
+    width: 66%;
+    aspect-ratio: 1.55;
+    background: #e7e5df;
+    border: 1px solid #d5d4ce;
+    border-radius: 2px;
+    transform: rotate(-8deg);
+    box-shadow: 0 12px 18px -8px #1c254e55;
+  }
+  .lining,
+  .flap {
     position: absolute;
-    inset: 0 auto 0 0;
-    width: 7rem;
-    background: linear-gradient(90deg, transparent, light-dark(#3d379f, #f1f0ff), transparent);
-    animation: pulse-out 6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    inset: 0;
   }
-  .pulse-back {
-    animation-name: pulse-back;
-    animation-delay: 3s;
+  .lining {
+    background: conic-gradient(
+      from 48deg at 50% 45%,
+      #e9e7df 0 82deg,
+      #cccac1 83deg,
+      #f8f6ee 83.5deg 186deg,
+      #d0cec6 187deg,
+      #e9e7df 187.5deg
+    );
   }
-  @keyframes pulse-out {
-    0% {
-      left: -7rem;
-    }
-    45%,
-    100% {
-      left: 100%;
-    }
+  .flap {
+    clip-path: polygon(0 0, 100% 0, 55% 61%, 50% 65%, 45% 61%);
+    background: linear-gradient(165deg, #fffdf6, #e0ddd1);
   }
-  @keyframes pulse-back {
-    0% {
-      left: 100%;
-    }
-    45%,
-    100% {
-      left: -7rem;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .pulse {
-      display: none;
-    }
-  }
-
-  .lock {
+  .seal {
     position: absolute;
-    left: 50%;
-    top: 28px;
-    display: grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    translate: -50% -50%;
+    width: 21%;
+    aspect-ratio: 1;
     border-radius: 50%;
-    border: 1px solid color-mix(in srgb, var(--color-lavender) 45%, transparent);
-    color: var(--color-lavender);
-    background: var(--color-night);
-  }
-  .tls {
-    position: absolute;
-    inset: calc(28px + 1.4rem) 0 auto;
-    text-align: center;
-    white-space: nowrap;
-  }
-
-  /* The path not taken: up to a service in the middle and back down, in dashes. */
-  .detour {
-    position: absolute;
-    inset: auto 0 28px;
-    width: 100%;
-    height: var(--rise);
-    overflow: visible;
-  }
-  .detour path {
-    fill: none;
-    stroke: var(--color-line-strong);
-    stroke-width: 1;
-    stroke-dasharray: 3 5;
-  }
-  .ghost {
-    position: absolute;
-    left: 50%;
-    bottom: calc(28px + var(--rise));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    translate: -50% calc(100% - 1.125rem);
-    white-space: nowrap;
-  }
-  .ghost-node {
+    background: #324797;
     display: grid;
     place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.7rem;
-    border: 1px dashed var(--color-line-strong);
-    color: var(--color-ink-3);
-    background: var(--color-night);
+    inset: 44% auto auto 39.5%;
+    outline: 1px dashed #afbade;
+    outline-offset: -5px;
+    box-shadow: 0 2px 3px #16285435;
+    --mark-rear-1: #f3efe0;
+    --mark-rear-2: #e0e0df;
+    --mark-rear-3: #ced2d9;
+    --mark-front-1: #fffaf0;
+    --mark-front-2: #eeeadd;
+    --mark-front-3: #e5e3dd;
   }
-
-  /* Four across on wide screens, two on tablets, one on phones; the rules follow. */
-  @media (width >= 40rem) and (width < 64rem) {
-    .principle {
-      padding-inline: 0 2rem;
+  @media (max-width: 720px) {
+    .privacy {
+      grid-template-columns: 1fr;
+      gap: 2rem;
     }
-    .principle:nth-child(even) {
-      padding-inline: 2rem 0;
-      border-left: 1px solid var(--color-line);
+    .letter-field {
+      min-height: 0;
+      aspect-ratio: 1.85;
     }
-    .principle:nth-child(2) {
-      border-top: 0;
+    .envelope {
+      width: 50%;
     }
   }
 </style>

@@ -1,27 +1,28 @@
 ---
+import '@fontsource-variable/newsreader/standard.css'
+import '@fontsource-variable/newsreader/standard-italic.css'
 import Layout from '../layouts/Layout.astro'
 import Nav from '../components/Nav.astro'
 import Hero from '../components/Hero.astro'
 import Keyboard from '../components/Keyboard.astro'
 import Features from '../components/Features.astro'
-import Reliability from '../components/Reliability.astro'
-import Setup from '../components/Setup.astro'
 import Privacy from '../components/Privacy.astro'
 import Closing from '../components/Closing.astro'
+import '../styles/landing.css'
 ---
 
 <Layout
-  title="inlark — beautiful email for your desktop"
-  description="A fast, keyboard-first email client for Linux, Windows, and macOS. Your JMAP and IMAP accounts in one inbox, with no hosted service or telemetry."
+  title="inlark — a lighter kind of mail"
+  description="A fast, open-source desktop email client for Linux, Windows, and macOS. Bring the accounts you already use into one quiet inbox."
 >
-  <Nav />
-  <main>
-    <Hero />
-    <Keyboard />
-    <Features />
-    <Reliability />
-    <Setup />
-    <Privacy />
-  </main>
-  <Closing />
+  <div class="postal-page" id="top">
+    <Nav />
+    <main>
+      <Hero />
+      <Keyboard />
+      <Features />
+      <Privacy />
+    </main>
+    <Closing />
+  </div>
 </Layout>

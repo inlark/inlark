@@ -1,12 +1,11 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Archive,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
   Mail,
-  Reply,
-  RefreshCw,
+  Inbox,
   Star,
   Trash2,
 } from '@inlark/ui/icons'
@@ -42,11 +41,22 @@ const say = (state: State, text: string, undoable = true) => ({
   undoable,
 })
 
-type Action = Command | 'reset' | { focus: number }
+const markRead = (items: Conversation[], index: number) =>
+  items.map((c, i) => (i === index && c.unread ? { ...c, unread: false } : c))
+
+type Action = Command | 'reset' | { select: string; open: boolean }
 
 function reduce(state: State, command: Action): State {
-  if (typeof command === 'object')
-    return { ...state, focus: clamp(command.focus, state.items.length) }
+  if (typeof command === 'object') {
+    const focus = state.items.findIndex((item) => item.id === command.select)
+    if (focus < 0 || (focus === state.focus && !command.open)) return state
+    return {
+      ...state,
+      focus,
+      open: command.open,
+      items: command.open ? markRead(state.items, focus) : state.items,
+    }
+  }
   if (command === 'reset') return { ...start, toast: say(state, 'Demo inbox restored', false) }
   if (command === 'undo') {
     const previous = state.history.at(-1)
@@ -56,9 +66,6 @@ function reduce(state: State, command: Action): State {
   const current = state.items[state.focus]
   if (!current) return state
   const saved = [...state.history, snapshot(state)].slice(-20)
-  const markRead = (items: Conversation[], index: number) =>
-    items.map((c, i) => (i === index ? { ...c, unread: false } : c))
-
   switch (command) {
     case 'next':
     case 'previous': {
@@ -141,9 +148,6 @@ export function KeyboardDemo() {
   const [state, dispatch] = useReducer(reduce, start)
   const [pressed, setPressed] = useState<Command>()
   const [leaving, setLeaving] = useState<string>()
-  const [visible, setVisible] = useState(false)
-  const [touched, setTouched] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const latest = useRef(state)
   latest.current = state
@@ -159,7 +163,6 @@ export function KeyboardDemo() {
   }
 
   const run = (command: Command) => {
-    setTouched(true)
     setPressed(command)
     window.setTimeout(() => setPressed((p) => (p === command ? undefined : p)), 180)
     const wasPending = !!pending.current
@@ -179,104 +182,101 @@ export function KeyboardDemo() {
     dispatch(command)
   }
 
-  useEffect(() => {
-    const element = root.current
-    if (!element) return
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
-      threshold: 0.45,
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
-      const inside = !!root.current?.contains(target)
-      if (!visible && !inside) return
-      const key = event.key.toLowerCase()
-      const command = keymap[key]
-      if (!command) return
-      // Enter and Escape keep their usual meaning on links and buttons elsewhere on the page.
-      if (
-        (key === 'enter' || key === 'escape') &&
-        target !== document.body &&
-        target !== listRef.current
-      )
-        return
-      event.preventDefault()
-      run(command)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [visible])
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    const command = keymap[key]
+    if (
+      !command ||
+      (key === 'enter' && event.target instanceof Element && event.target.closest('button'))
+    )
+      return
+    event.preventDefault()
+    run(command)
+    listRef.current?.focus({ preventScroll: true })
+  }
 
   const current = state.items[state.focus]
-
   return (
     <div
-      ref={root}
-      className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-14"
+      className="demo-layout"
+      id="keyboard"
+      tabIndex={-1}
+      role="group"
+      aria-labelledby="demo-heading"
+      onKeyDown={onKey}
     >
-      <div className="frame demo-frame @container">
-        <div className="app h-full">
-          <div
-            ref={listRef}
-            tabIndex={0}
-            role="group"
-            aria-roledescription="Interactive inbox demo"
-            aria-label="Demo inbox. Press J and K to move, Enter to open, E to archive, S to star, Z to undo."
-            className="app-main relative h-full rounded-[14px] outline-none"
-          >
-            {state.open && current ? (
-              <Reader
-                conversation={current}
-                position={state.focus + 1}
-                total={state.items.length}
+      <div className="demo-controls">
+        <p className="demo-label">
+          <i aria-hidden="true" />
+          Interactive demo
+        </p>
+        <h2 id="demo-heading">Inside the inbox.</h2>
+        <p className="demo-instructions">
+          Open a message, archive it, or bring it back. Click the keys to try a shortcut.
+        </p>
+      </div>
+      <div className="demo-window">
+        <div className="demo-chrome" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <span>inlark</span>
+        </div>
+        <div className="demo-frame @container">
+          <div className="app h-full">
+            <div
+              ref={listRef}
+              tabIndex={0}
+              role="group"
+              aria-roledescription="Interactive inbox demo"
+              aria-label="Demo inbox. Press J and K to move, Enter to open, E to archive, S to star, Z to undo."
+              className="app-main relative h-full outline-none"
+            >
+              {state.open && current ? (
+                <Reader
+                  conversation={current}
+                  position={state.focus + 1}
+                  total={state.items.length}
+                  onCommand={(command) => {
+                    run(command)
+                    listRef.current?.focus({ preventScroll: true })
+                  }}
+                />
+              ) : (
+                <List
+                  items={state.items}
+                  focus={state.focus}
+                  leaving={leaving}
+                  onSelect={(id, open) => {
+                    settle()
+                    dispatch({ select: id, open })
+                    if (open) listRef.current?.focus({ preventScroll: true })
+                  }}
+                  onReset={() => dispatch('reset')}
+                />
+              )}
+              <Toast
+                toast={state.toast}
+                canUndo={state.history.length > 0}
+                onUndo={() => run('undo')}
               />
-            ) : (
-              <List
-                items={state.items}
-                focus={state.focus}
-                leaving={leaving}
-                onPick={(index) => {
-                  setTouched(true)
-                  if (index === state.focus) run('open')
-                  else dispatch({ focus: index })
-                }}
-                onReset={() => dispatch('reset')}
-              />
-            )}
-            {!touched && (
-              <div className="demo-hint pointer-events-none absolute top-3 right-4 flex items-center gap-2 rounded-full border border-(--border-strong) bg-(--raised) py-1 pr-3 pl-1.5 text-[11.5px] text-(--secondary)">
-                <span className="app-kbd text-(--text-strong) pointer-coarse:hidden">J</span>
-                <span className="pointer-coarse:hidden">Press J to start</span>
-                <span className="hidden pl-1.5 pointer-coarse:inline">Tap a key below to try</span>
-              </div>
-            )}
-            <Toast
-              toast={state.toast}
-              canUndo={state.history.length > 0}
-              onUndo={() => run('undo')}
-            />
+            </div>
           </div>
         </div>
       </div>
-
-      <div className="grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-1 lg:pt-1">
+      <div className="demo-shortcuts">
         {legend.map((group) => (
-          <div key={group.title}>
-            <p className="text-[0.8125rem] font-medium text-ink-3">{group.title}</p>
-            <ul className="mt-4 flex flex-wrap gap-x-2.5 gap-y-4">
+          <div className="shortcut-group" key={group.title}>
+            <p>{group.title}</p>
+            <ul>
               {group.keys.map((item) => (
                 <li key={item.command}>
                   <button
                     type="button"
                     onClick={() => run(item.command)}
                     aria-label={item.label}
-                    className={'keycap' + (pressed === item.command ? ' is-pressed' : '')}
+                    className={'shortcut' + (pressed === item.command ? ' is-pressed' : '')}
                   >
                     <kbd>{item.key}</kbd>
                     <span>{item.short}</span>
@@ -286,55 +286,62 @@ export function KeyboardDemo() {
             </ul>
           </div>
         ))}
-        <p className="border-t border-line pt-6 text-[0.875rem] leading-[1.75] text-ink-3 sm:col-span-2 lg:col-span-1">
-          In the app, <Key>C</Key> composes, <Key>R</Key> <Key>A</Key> <Key>F</Key> reply, reply all
-          and forward, <Key>/</Key> searches, <Key>G</Key> <Key>I</Key> goes to the inbox and{' '}
-          <Key>Ctrl</Key> <Key>K</Key> finds everything else.
-        </p>
       </div>
     </div>
   )
-}
-
-function Key({ children }: { children: ReactNode }) {
-  return <kbd className="kbd mx-px align-[0.08em] text-[0.74rem]">{children}</kbd>
 }
 
 function List({
   items,
   focus,
   leaving,
-  onPick,
+  onSelect,
   onReset,
 }: {
   items: Conversation[]
   focus: number
   leaving?: string
-  onPick: (index: number) => void
+  onSelect: (id: string, open: boolean) => void
   onReset: () => void
 }) {
+  const selected = useRef<HTMLButtonElement>(null)
+  const selectedId = items[focus]?.id
+  useEffect(() => {
+    const row = selected.current
+    const scroller = row?.parentElement
+    if (!row || !scroller) return
+    const box = row.getBoundingClientRect()
+    const viewport = scroller.getBoundingClientRect()
+    if (box.bottom > viewport.bottom) scroller.scrollTop += box.bottom - viewport.bottom
+    else if (box.top < viewport.top) scroller.scrollTop += box.top - viewport.top
+  }, [selectedId])
   const unread = items.filter((c) => c.unread).length
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2.5 border-b border-(--border) px-5 py-3.5">
-        <h3 className="text-[15px] font-semibold text-(--text-strong)">Inbox</h3>
+      <header className="inbox-head flex items-center gap-2.5 border-b border-(--border) px-5 py-3.5">
+        <Inbox size={18} className="text-(--accent)" />
+        <h3 className="text-[17px] font-semibold text-(--text-strong)">Unified inbox</h3>
         <span className="rounded-[5px] border border-(--border-strong) px-1.5 text-[10.5px] text-(--muted)">
           {unread ? unread + ' unread' : 'All read'}
         </span>
-        <span className="ml-auto text-(--muted)">
-          <RefreshCw size={14} />
-        </span>
+        <span className="head-accounts ml-auto text-[11px] text-(--muted)">All accounts</span>
       </header>
       {items.length ? (
-        <div className="flex-1 overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {items.map((c, i) => (
-            <div
+            <button
+              type="button"
               key={c.id}
-              className={'demo-row' + (leaving === c.id ? ' is-leaving' : '')}
-              onClick={() => onPick(i)}
+              ref={i === focus ? selected : undefined}
+              className={
+                'demo-row block w-full text-left' + (leaving === c.id ? ' is-leaving' : '')
+              }
+              aria-current={i === focus ? true : undefined}
+              onFocus={() => onSelect(c.id, false)}
+              onClick={() => onSelect(c.id, true)}
             >
               <MailRow conversation={c} focused={i === focus} />
-            </div>
+            </button>
           ))}
         </div>
       ) : (
@@ -362,33 +369,64 @@ function Reader({
   conversation: c,
   position,
   total,
+  onCommand,
 }: {
   conversation: Conversation
   position: number
   total: number
+  onCommand: (command: Command) => void
 }) {
   const account = accountById[c.account]
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-(--border) px-4 py-2.5 text-(--muted)">
-        <span className="flex items-center gap-1.5 text-[12px] text-(--secondary)">
-          <ArrowLeft size={14} /> Inbox <span className="app-kbd ml-1">Esc</span>
-        </span>
+      <header className="reader-toolbar flex items-center gap-4 border-b border-(--border) px-4 py-2.5 text-(--muted)">
+        <button
+          type="button"
+          onClick={() => onCommand('close')}
+          className="flex items-center gap-1.5 text-[12px] text-(--secondary)"
+        >
+          <ArrowLeft size={14} /> Inbox
+        </button>
         <span className="h-4 w-px bg-(--border-strong)" />
-        <Archive size={15} />
-        <Trash2 size={15} />
-        <Star
-          size={15}
-          className={c.starred ? 'text-(--star)' : ''}
-          fill={c.starred ? 'currentColor' : 'none'}
-        />
-        <span className="ml-auto flex items-center gap-3 text-[11px]">
+        <button type="button" aria-label="Archive message" onClick={() => onCommand('archive')}>
+          <Archive size={15} />
+        </button>
+        <button type="button" aria-label="Trash message" onClick={() => onCommand('trash')}>
+          <Trash2 size={15} />
+        </button>
+        <button
+          type="button"
+          aria-label="Star message"
+          aria-pressed={!!c.starred}
+          onClick={() => onCommand('star')}
+        >
+          <Star
+            size={15}
+            className={c.starred ? 'text-(--star)' : ''}
+            fill={c.starred ? 'currentColor' : 'none'}
+          />
+        </button>
+        <span className="ml-auto flex items-center gap-2 text-[11px] whitespace-nowrap">
           {position} of {total}
-          <ChevronUp size={14} />
-          <ChevronDown size={14} />
+          <button
+            type="button"
+            aria-label="Previous message"
+            disabled={position === 1}
+            onClick={() => onCommand('previous')}
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next message"
+            disabled={position === total}
+            onClick={() => onCommand('next')}
+          >
+            <ChevronDown size={14} />
+          </button>
         </span>
       </header>
-      <article className="demo-reader flex-1 overflow-hidden px-8 pt-6">
+      <article className="demo-reader min-h-0 flex-1 overflow-y-auto px-5 py-5">
         <div className="flex items-center gap-2 text-[11px] text-(--muted)">
           <AccountMark account={account} size={13} /> {account.name}
           <span className="text-(--faint)">·</span> Conversation
@@ -408,10 +446,6 @@ function Reader({
           {(c.body ?? [c.preview]).map((p, i) => (
             <p key={i}>{p}</p>
           ))}
-        </div>
-        <div className="mt-6 ml-[34px] flex items-center gap-2.5 rounded-[10px] border border-(--border-strong) bg-(--surface) px-4 py-3 text-[12.5px] text-(--secondary)">
-          <Reply size={15} /> Reply to {c.sender.split(' ')[0]}
-          <span className="app-kbd ml-auto">R</span>
         </div>
       </article>
     </div>

@@ -1,0 +1,154 @@
+---
+import flight from '../assets/lark-flight.webp'
+---
+
+<div
+  class="postal-art"
+  role="img"
+  aria-label="A cobalt airmail stamp engraved with a skylark in flight, finished with a circular postmark."
+>
+  <div class="stamp-shadow" aria-hidden="true">
+    <div class="stamp">
+      <div class="engraving">
+        <img
+          src={flight.src}
+          width={flight.width}
+          height={flight.height}
+          alt=""
+          fetchpriority="high"
+        />
+        <span class="denomination">
+          1<span>st</span>
+        </span>
+      </div>
+      <div class="imprint">
+        <span>inlark post</span>
+        <small>
+          Air mail <i>✦</i> Par avion
+        </small>
+      </div>
+    </div>
+  </div>
+  <svg class="postmark" viewBox="0 0 248 110" fill="none" aria-hidden="true">
+    <defs>
+      <path id="postal-top" d="M 19,54 A 36,36 0 0,1 91,54" />
+      <path id="postal-bottom" d="M 13,54 A 42,42 0 0,0 97,54" />
+    </defs>
+    <g stroke="currentColor">
+      <circle cx="55" cy="55" r="51" stroke-width="2.1" />
+      <circle cx="55" cy="55" r="46.5" stroke-width="1" />
+      <path d="M16 45h78M16 64h78" stroke-width="1.25" />
+      {[31, 42, 53, 64, 75].map((y) => (
+        <path d={`M109 ${y}c19 -15 31 -15 50 -5s29 13 47 4 28 -12 40 -7`} stroke-width="2" />
+      ))}
+    </g>
+    <g fill="currentColor" text-anchor="middle" font-family="monospace">
+      <text font-size="12" letter-spacing="2">
+        <textPath href="#postal-top" startOffset="50%">
+          INLARK POST
+        </textPath>
+      </text>
+      <text x="55" y="58" font-size="11.5" letter-spacing="1.5">
+        AIR MAIL
+      </text>
+      <text font-size="8.5" letter-spacing="1.8">
+        <textPath href="#postal-bottom" startOffset="50%">
+          PAR AVION
+        </textPath>
+      </text>
+    </g>
+  </svg>
+</div>
+
+<style>
+  .postal-art {
+    position: relative;
+    width: 100%;
+    max-width: 35rem;
+    aspect-ratio: 1.42;
+    margin-inline: auto;
+    isolation: isolate;
+  }
+  .stamp-shadow {
+    position: absolute;
+    top: 5%;
+    left: 8%;
+    width: 78%;
+    transform: rotate(7deg);
+    filter: drop-shadow(1px 3px 1.5px #1a203a22) drop-shadow(3px 15px 11px #372f4c20);
+  }
+  .stamp {
+    --edge: 12px;
+    --holes: radial-gradient(circle at center, transparent 3.4px, #000 3.9px);
+    padding: 4.3%;
+    background: #fffdf4;
+    mask:
+      linear-gradient(#000 0 0) center / calc(100% - var(--edge)) calc(100% - var(--edge)) no-repeat,
+      var(--holes) top calc(var(--edge) / -2) center / var(--edge) var(--edge) repeat-x,
+      var(--holes) bottom calc(var(--edge) / -2) center / var(--edge) var(--edge) repeat-x,
+      var(--holes) left calc(var(--edge) / -2) center / var(--edge) var(--edge) repeat-y,
+      var(--holes) right calc(var(--edge) / -2) center / var(--edge) var(--edge) repeat-y;
+  }
+  .engraving {
+    position: relative;
+  }
+  .engraving img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .denomination {
+    position: absolute;
+    top: 4%;
+    right: 4%;
+    font: 400 clamp(1.7rem, 3.1vw, 2.8rem)/1 var(--serif);
+    letter-spacing: -0.08em;
+    color: #fffcef;
+  }
+  .denomination span {
+    font-size: 0.45em;
+    vertical-align: super;
+    letter-spacing: -0.06em;
+  }
+  .imprint {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 3.8% 0.3% 0;
+    color: #233f9b;
+  }
+  .imprint > span {
+    font: 500 clamp(1.25rem, 2.45vw, 2.15rem)/0.95 var(--serif);
+    letter-spacing: -0.065em;
+  }
+  .imprint small {
+    font: 600 clamp(0.43rem, 0.68vw, 0.62rem)/1 var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+  }
+  .imprint i {
+    font-style: normal;
+    margin: 0 0.4em;
+  }
+  .postmark {
+    position: absolute;
+    width: 48%;
+    left: 61%;
+    bottom: 1%;
+    color: light-dark(#303d6b, #b3bde5);
+    opacity: 0.8;
+    transform: rotate(-12deg);
+  }
+  @media (max-width: 720px) {
+    .postal-art {
+      max-width: 26rem;
+    }
+    .postmark {
+      left: 55%;
+    }
+    .stamp {
+      --edge: 10px;
+      --holes: radial-gradient(circle at center, transparent 2.8px, #000 3.3px);
+    }
+  }
+</style>

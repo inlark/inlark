@@ -1,49 +1,41 @@
 ---
+import { ArrowUpRight, Download } from '@inlark/ui/icons'
 import { Mark } from './Mark'
 import { Wordmark } from '@inlark/ui/components/wordmark'
 import { GitHubIcon } from './GitHubIcon'
 import { links } from '../data/links'
 
 interface Props {
-  /** Hides the download button on the page it leads to. */
   page?: 'home' | 'download' | 'imprint' | 'microsoft' | 'privacy'
 }
-
 const { page = 'home' } = Astro.props
 const items = [
-  { href: '/#keyboard', label: 'Keyboard' },
+  { href: '/#keyboard', label: 'Inbox demo' },
   { href: '/#features', label: 'Features' },
   { href: '/#privacy', label: 'Privacy' },
 ]
 ---
 
-<header class="nav fixed inset-x-0 top-0 z-50">
-  <div class="wrap flex h-16 items-center gap-9">
-    <a
-      href={page === 'home' ? '#top' : '/'}
-      class="flex items-center gap-1.5"
-      aria-label="inlark home"
-    >
-      <Mark size={24} />
-      <Wordmark height={18} decorative />
+<header class:list={['masthead', { home: page === 'home' }]}>
+  <div class="wrap bar">
+    <a href={page === 'home' ? '#top' : '/'} class="brand" aria-label="inlark home">
+      <Mark size={30} />
+      <Wordmark height={21} decorative />
     </a>
-    <nav class="hidden items-center gap-7 text-[0.875rem] text-ink-2 md:flex" aria-label="Sections">
+    <nav class="sections" aria-label="Sections">
       {items.map((item) => (
-        <a href={item.href} class="transition-colors hover:text-ink">
-          {item.label}
-        </a>
+        <a href={item.href}>{item.label}</a>
       ))}
     </nav>
-    <div class="ml-auto flex items-center gap-1.5">
-      <a
-        href={links.repo}
-        class="hidden h-8 items-center gap-2 rounded-lg px-3 text-[0.875rem] text-ink-2 transition-colors hover:bg-ink/5 hover:text-ink sm:flex"
-      >
-        <GitHubIcon className="size-4" /> Source
+    <div class="nav-actions">
+      <a class="source" href={links.repo} aria-label="inlark on GitHub">
+        <GitHubIcon className="size-4" />
+        <span>GitHub</span>
+        <ArrowUpRight size={12} className="external" />
       </a>
       {page !== 'download' && (
-        <a href={links.download} class="btn btn-primary h-8 rounded-lg px-3 text-[0.8125rem]">
-          Download
+        <a class="get" href={links.download}>
+          Download <Download size={14} />
         </a>
       )}
     </div>
@@ -51,27 +43,87 @@ const items = [
 </header>
 
 <style>
-  .nav {
-    background: color-mix(in srgb, var(--color-night) 60%, transparent);
-    backdrop-filter: blur(16px) saturate(150%);
-    -webkit-backdrop-filter: blur(16px) saturate(150%);
+  .masthead {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 20;
+    background: var(--paper, var(--color-night));
+    border-bottom: 1px solid var(--rule, var(--color-line));
   }
-  /* The scrolled look fades in as a layer: a scroll-driven colour animation ignores light mode. */
-  .nav::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-bottom: 1px solid var(--color-line);
-    background: color-mix(in srgb, var(--color-night) 55%, transparent);
-    opacity: 0;
-    animation: nav-line linear both;
-    animation-timeline: scroll();
-    animation-range: 0 120px;
+  .home {
+    position: sticky;
+    top: 0;
   }
-  @keyframes nav-line {
-    to {
-      opacity: 1;
+  .bar,
+  .brand,
+  .sections,
+  .nav-actions,
+  .source,
+  .get {
+    display: flex;
+    align-items: center;
+  }
+  .bar {
+    min-height: 4.5rem;
+    justify-content: space-between;
+    gap: 1.5rem;
+  }
+  .brand {
+    gap: 0.45rem;
+  }
+  .sections {
+    gap: 1.75rem;
+  }
+  .nav-actions {
+    gap: 1.4rem;
+  }
+  .sections,
+  .source {
+    color: var(--subink, var(--color-ink-2));
+  }
+  .sections a,
+  .source,
+  .get {
+    font-size: 0.89rem;
+    font-weight: 570;
+  }
+  .sections a,
+  .source {
+    padding-block: 0.6rem;
+  }
+  .sections a:hover,
+  .source:hover {
+    color: var(--blue, var(--color-ink));
+  }
+  .source,
+  .get {
+    gap: 0.45rem;
+  }
+  .get {
+    padding: 0.5rem 0.85rem;
+    border-radius: 0.45rem;
+    background: var(--ink, var(--color-ink));
+    color: var(--paper, var(--color-night));
+  }
+  .get:hover {
+    background: var(--blue, var(--color-ink-2));
+  }
+  @media (max-width: 720px) {
+    .bar {
+      min-height: 3.75rem;
+    }
+    .sections {
+      display: none;
+    }
+    .nav-actions {
+      gap: 1rem;
+    }
+    .source span,
+    .source :global(.external) {
+      display: none;
+    }
+    .source {
+      padding-inline: 0.35rem;
     }
   }
 </style>
