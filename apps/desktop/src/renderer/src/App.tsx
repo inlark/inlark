@@ -285,6 +285,20 @@ export function App() {
   const pendingMailto = useRef<string | undefined>(undefined)
   const notify = (text: string, tone?: 'error' | 'info') => toasts.show({ text, tone })
   const fail = (error: unknown) => notify(friendlyError(error), 'error')
+  const [checking, setChecking] = useState(false)
+  const checkMail = async () => {
+    if (checking) return
+    setChecking(true)
+    try {
+      await api.syncMail()
+    } catch (error) {
+      fail(error)
+    } finally {
+      setChecking(false)
+      // Other accounts may have new mail even when one check failed.
+      void refresh()
+    }
+  }
   const heldSends = useHeldSends({ onReopen: setComposer })
   const shortcuts = useShortcuts()
   const keys = useShortcutText()
@@ -1221,7 +1235,7 @@ export function App() {
       compose: { run: () => void compose() },
       search: { run: focusSearch },
       refresh: {
-        run: () => void refresh(),
+        run: checkMail,
         enabled: true,
         // F5 must refresh mail instead of reloading the app even when search has focus.
         // Keep custom letter bindings quiet while typing; modifier chords remain available.
@@ -1607,7 +1621,7 @@ export function App() {
       icon: RefreshCw,
       key: keys('refresh'),
       keywords: 'refresh sync reload',
-      run: () => void refresh(),
+      run: checkMail,
     },
     ...(view !== 'drafts' && !route.thread
       ? [
@@ -2272,12 +2286,14 @@ export function App() {
                 <IconButton
                   label="Refresh mail"
                   shortcut={keys('refresh')}
-                  onClick={() => void refresh()}
+                  aria-busy={checking}
+                  onClick={checkMail}
                 >
                   <RefreshCw
                     size={16}
                     className={cn(
-                      mail.isFetching && !mail.isFetchingNextPage && 'spin animate-spin',
+                      (checking || (mail.isFetching && !mail.isFetchingNextPage)) &&
+                        'spin animate-spin',
                     )}
                   />
                 </IconButton>
@@ -2589,7 +2605,7 @@ export function App() {
                 {mail.isError
                   ? friendlyError(mail.error)
                   : 'Some accounts are unavailable. Showing mail from connected accounts.'}
-                <button onClick={() => void refresh()}>Retry</button>
+                <button onClick={checkMail}>Retry</button>
               </div>
             )}
             {!!incomplete.length && view !== 'drafts' && !arrivingMail && (

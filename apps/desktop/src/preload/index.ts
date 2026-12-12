@@ -32,6 +32,7 @@ const methods = [
   'updateAccount',
   'updateAccountDetails',
   'setAliases',
+  'syncMail',
   'mailboxes',
   'identities',
   'query',
