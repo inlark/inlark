@@ -285,7 +285,7 @@ export function App() {
   const pendingMailto = useRef<string | undefined>(undefined)
   const notify = (text: string, tone?: 'error' | 'info') => toasts.show({ text, tone })
   const fail = (error: unknown) => notify(friendlyError(error), 'error')
-  const heldSends = useHeldSends({ onReopen: setComposer })
+  const heldSends = useHeldSends(setComposer)
   const shortcuts = useShortcuts()
   const keys = useShortcutText()
   const explain = ({ account, reason }: { account: { name: string }; reason: string }) =>
