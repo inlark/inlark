@@ -21,6 +21,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { ipcSchemas, type AppEvent, type Settings } from '@inlark/core'
 import { JsonStore, preferSecretService } from './storage'
 import { MailService } from './service'
+import { createQuitHandler } from './quit'
 import { imapProviders } from './imap-accounts'
 import { MicrosoftAuth } from './microsoft-auth'
 import { openWorkerIndex } from './imap-index/open'
@@ -462,19 +463,13 @@ else {
       app.quit()
     })
 }
-let flushingSends = false
+const beforeQuit = createQuitHandler(
+  () => window?.hide(),
+  () => app.quit(),
+)
 app.on('before-quit', (event) => {
   quitting = true
-  // Quitting doesn't take back a send: messages still in their undo window go now.
-  if (service?.hasHeldSends()) {
-    event.preventDefault()
-    if (flushingSends) return
-    flushingSends = true
-    window?.hide()
-    void service.flushHeldSends().finally(() => app.quit())
-    return
-  }
-  service?.dispose()
+  beforeQuit(event, service)
 })
 app.on('window-all-closed', () => {
   if (!tray || !service?.settings.closeToTray) app.quit()
