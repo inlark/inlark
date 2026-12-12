@@ -838,14 +838,14 @@ export class MailService {
     // Microsoft replaces the long-lived token as it is used. Nothing is kept until the
     // connection is saved below; from then on every replacement is.
     if (session) session.onRotate = (next) => void this.saveMicrosoftToken(id, next)
+    let folders = input.folders ?? previous?.folders
     const provider = this.createProvider(
       id,
-      { ...input, outgoingPassword },
+      { ...input, outgoingPassword, folders },
       false,
       session && fallback && { session, fallback },
     )
     let accounts: Account[]
-    let folders = input.folders ?? previous?.folders
     try {
       accounts = await provider.connect()
       if (!accounts.length)
