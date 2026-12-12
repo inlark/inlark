@@ -262,6 +262,8 @@ export class MailService {
   private undos = new Map<string, UndoEntry[]>()
   private writes = new Map<string, Promise<unknown>>()
   private busyDrafts = new Set<string>()
+  /** The approved save while a hold is waiting to claim its draft. */
+  private holdWrites = new Map<string, Promise<Draft>>()
   /** Timers of messages waiting out their undo window. Only these can still be undone. */
   private holds = new Map<string, ReturnType<typeof setTimeout>>()
   /** The status each held draft had, restored if its send is undone. */
@@ -1555,6 +1557,11 @@ export class MailService {
     return this.saveDraft(draft)
   }
   saveDraft = (draft: Draft): Promise<Draft> => {
+    // Share an incoming hold's save. Queuing another edit could let it run after Undo.
+    const holding = this.holdWrites.get(draft.id)
+    if (holding) return holding
+    if (this.busyDrafts.has(draft.id))
+      return Promise.resolve(this.localDrafts.get(draft.id) || draft)
     const operation = this.draftWrites.then(() => this.saveDraftNow(draft))
     this.draftWrites = operation.catch(() => {})
     return operation
@@ -1639,6 +1646,8 @@ export class MailService {
     if (this.protectionTransition) throw new Error('The vault is locking.')
     if (this.busyDrafts.has(input.id)) return this.localDrafts.get(input.id) || input
     input = await this.saveDraft(input)
+    // A send may have claimed the draft while this save was queued. Only the owner can release it.
+    if (this.busyDrafts.has(input.id)) return this.localDrafts.get(input.id) || input
     this.busyDrafts.add(input.id)
     let committed: Draft | undefined
     try {
@@ -1787,7 +1796,8 @@ export class MailService {
     if (draft) await this.releaseAttachments(draft)
   }
   deleteDraft = async (id: string) => {
-    if (this.busyDrafts.has(id)) throw new Error('Wait for this draft to finish saving.')
+    if (this.busyDrafts.has(id) || this.holdWrites.has(id))
+      throw new Error('Wait for this draft to finish saving.')
     const draft = this.localDrafts.get(id)
     if (draft?.encryption === 'encrypt') this.requireProtectedDraft(draft)
     if (draft?.status === 'uncertain')
@@ -1908,12 +1918,13 @@ export class MailService {
     let draft = sendDraftSchema.parse(input)
     if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
       throw new Error('Add at least one recipient.')
-    if (this.busyDrafts.has(draft.id))
+    if (this.busyDrafts.has(draft.id) || this.holdWrites.has(draft.id))
       throw new Error('This draft is still saving. Try again in a moment.')
     const existing = this.journals.get(draft.id)
     if (existing && !resendable.includes(existing.state) && !(held && existing.state === 'held'))
       return this.reconcile(draft.id)
-    draft = sendDraftSchema.parse(await this.saveDraft(draft))
+    // The hold already saved the approved message. Take over synchronously, before any queued edit.
+    if (!held) draft = sendDraftSchema.parse(await this.saveDraft(draft))
     const { provider, account } = this.provider(draft.accountId)
     this.busyDrafts.add(draft.id)
     const journal: Journal = {
@@ -2060,12 +2071,18 @@ export class MailService {
     let draft = sendDraftSchema.parse(input)
     if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
       throw new Error('Add at least one recipient.')
-    if (this.busyDrafts.has(draft.id))
+    if (this.busyDrafts.has(draft.id) || this.holdWrites.has(draft.id))
       throw new Error('This draft is still saving. Try again in a moment.')
     const existing = this.journals.get(draft.id)
     if (existing && !resendable.includes(existing.state))
       throw new Error('This message was already sent. Check its status in Drafts.')
-    draft = sendDraftSchema.parse(await this.saveDraft(draft))
+    const saving = this.saveDraft(draft)
+    this.holdWrites.set(draft.id, saving)
+    try {
+      draft = sendDraftSchema.parse(await saving)
+    } finally {
+      this.holdWrites.delete(input.id)
+    }
     this.provider(draft.accountId)
     if (this.busyDrafts.has(draft.id))
       throw new Error('This draft is still saving. Try again in a moment.')
