@@ -1,27 +1,37 @@
 ---
+import '@fontsource-variable/newsreader/standard.css'
+import '@fontsource-variable/newsreader/standard-italic.css'
 import Layout from '../layouts/Layout.astro'
-import Nav from '../components/Nav.astro'
+import LandingNav from '../components/LandingNav.astro'
 import Hero from '../components/Hero.astro'
 import Keyboard from '../components/Keyboard.astro'
 import Features from '../components/Features.astro'
-import Reliability from '../components/Reliability.astro'
-import Setup from '../components/Setup.astro'
 import Privacy from '../components/Privacy.astro'
+import Questions from '../components/Questions.astro'
 import Closing from '../components/Closing.astro'
+import '../styles/landing.css'
 ---
 
 <Layout
   title="inlark — beautiful email for your desktop"
   description="A fast, keyboard-first email client for Linux, Windows, and macOS. Your JMAP and IMAP accounts in one inbox, with no hosted service or telemetry."
 >
-  <Nav />
-  <main>
-    <Hero />
-    <Keyboard />
-    <Features />
-    <Reliability />
-    <Setup />
-    <Privacy />
-  </main>
-  <Closing />
+  <script is:inline slot="head">
+    // Apply an explicit choice before painting. Otherwise CSS follows the system.
+    try {
+      const mode = localStorage.getItem('inlark-appearance')
+      if (mode === 'light' || mode === 'dark') document.documentElement.dataset.appearance = mode
+    } catch {}
+  </script>
+  <div class="landing" id="top">
+    <LandingNav />
+    <main>
+      <Hero />
+      <Features />
+      <Keyboard />
+      <Privacy />
+      <Questions />
+    </main>
+    <Closing />
+  </div>
 </Layout>

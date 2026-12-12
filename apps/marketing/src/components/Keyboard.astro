@@ -2,17 +2,74 @@
 import { KeyboardDemo } from './KeyboardDemo'
 ---
 
-<section id="keyboard" class="wrap mt-28 sm:mt-44">
-  <header class="reveal border-t border-line pt-12 sm:pt-16">
-    <h2 class="statement">
-      Your hands never leave the keys.{' '}
-      <span>Each everyday action is a single keystroke, from triage to reply.</span>
-    </h2>
-    <p class="copy mt-6 max-w-md">
-      This inbox is live. Try it with your keyboard, or click the keys.
-    </p>
-  </header>
-  <div class="reveal mt-12 sm:mt-16" style="--delay:.08s">
-    <KeyboardDemo client:visible />
+<section id="keyboard" class="section">
+  <div class="wrap">
+    <header class="reveal">
+      <h2>
+        Fly through <em>your inbox.</em>
+      </h2>
+      <p class="intro">
+        Try it here. Press <kbd class="kbd">J</kbd> to move down, <kbd class="kbd">E</kbd> to
+        archive, or <kbd class="kbd">Z</kbd> to undo. You can click the keys, too.
+      </p>
+    </header>
+    <div class="reveal mt-10 sm:mt-16">
+      <KeyboardDemo client:visible />
+    </div>
   </div>
 </section>
+
+<style>
+  section {
+    background: light-dark(#e9eef8, #121d30);
+    padding-block: clamp(4rem, 8vw, 8rem);
+  }
+  header {
+    text-align: center;
+  }
+  .intro {
+    margin: 1rem auto 0;
+    text-wrap: balance;
+  }
+  .intro .kbd {
+    margin: 0 0.1em;
+  }
+  section :global(.demo-frame) {
+    height: 24rem;
+  }
+  section :global(.demo-row) {
+    cursor: pointer;
+  }
+  section :global(.demo-row .mail-row) {
+    height: 47px;
+  }
+  section :global(.demo-reader) {
+    overflow-y: auto;
+  }
+  section :global(.keycap) {
+    color: var(--color-ink-2);
+  }
+  @media (max-width: 36rem) {
+    section :global(.demo-frame) {
+      height: 26.375rem;
+    }
+    section :global(.demo-row .mail-row) {
+      height: 52px;
+    }
+    section :global(.demo-row .meta .account-mark) {
+      display: none;
+    }
+    section :global(.demo-reader) {
+      padding-inline: 1rem;
+    }
+  }
+  @media (max-width: 24rem) {
+    section :global(.keycap),
+    section :global(.keycap kbd) {
+      min-width: 2.85rem;
+    }
+    section :global(.demo-hint) {
+      font-size: 0.64rem;
+    }
+  }
+</style>

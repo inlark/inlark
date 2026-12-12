@@ -1,0 +1,122 @@
+---
+import { Plus } from '@inlark/ui/icons'
+import { links } from '../data/links'
+---
+
+<section class="section wrap" id="faq">
+  <div class="questions">
+    <h2>
+      Good to <em>know.</em>
+    </h2>
+    <div class="answers">
+      <details>
+        <summary>
+          Is inlark free? <Plus size={19} />
+        </summary>
+        <p>
+          Yes. There’s no subscription or paid tier. The app is open source under the
+          <a href={links.license}>AGPL-3.0 license</a>. If you’d like to help support development,
+          you can <a href={links.support}>buy me a coffee</a>.
+        </p>
+      </details>
+      <details id="setup">
+        <summary>
+          Can I use my existing email address? <Plus size={19} />
+        </summary>
+        <p>
+          Yes, if your provider supports JMAP or IMAP with SMTP. Self-hosted servers work too. Enter
+          your address and inlark shows you the settings it finds before asking for your password.
+          You can also enter them by hand.
+        </p>
+      </details>
+      <details>
+        <summary>
+          What about Gmail and Outlook? <Plus size={19} />
+        </summary>
+        <p>
+          Gmail and Google Workspace use an app password. For Outlook.com, Hotmail, and Microsoft
+          365, sign in through Microsoft in your browser. Work or school accounts may need
+          <a href="/microsoft">administrator approval</a>.
+        </p>
+      </details>
+      <details>
+        <summary>
+          Where are my passwords stored? <Plus size={19} />
+        </summary>
+        <p>
+          Remembered passwords go in your operating system’s keyring. If one isn’t available, you
+          can keep a login just for the session or save it in an unencrypted file that only your
+          user account can read.
+        </p>
+      </details>
+      <details>
+        <summary>
+          What does early preview mean? <Plus size={19} />
+        </summary>
+        <p>
+          You can read, search, organize, and send mail today. The app is still young, so keep your
+          webmail handy. You can <a href={links.issues}>report a problem on GitHub</a>
+          or check the <a href={links.releases}>latest release notes</a>.
+        </p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<style>
+  .questions {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    gap: 2rem;
+    padding-top: clamp(3rem, 6vw, 5.5rem);
+    border-top: 1px solid var(--color-line);
+  }
+  details {
+    border-bottom: 1px solid var(--color-line-strong);
+  }
+  summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.5rem;
+    padding-block: 1.4rem;
+    font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+    font-weight: 560;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary :global(svg) {
+    flex-shrink: 0;
+    transition: transform 0.2s;
+  }
+  details[open] summary :global(svg) {
+    transform: rotate(45deg);
+  }
+  p {
+    color: var(--color-ink-2);
+    line-height: 1.6;
+    padding: 0 2.5rem 1.5rem 0;
+    text-wrap: pretty;
+  }
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  summary:hover,
+  a:hover {
+    color: var(--color-lavender);
+  }
+  @media (max-width: 49rem) {
+    .questions {
+      grid-template-columns: 1fr;
+      gap: 1.2rem;
+    }
+    p {
+      padding-right: 1rem;
+    }
+  }
+</style>

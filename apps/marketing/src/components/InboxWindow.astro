@@ -21,7 +21,7 @@ const yesterday = rest.filter((c) => c.time === 'Yesterday')
   <div class="app-shell h-full">
     <AppSidebar />
 
-    <main class="app-main">
+    <div class="app-main">
       <header class="flex items-start justify-between px-6 pt-4">
         <div>
           <div class="flex items-center gap-1.5 text-[11px] text-(--muted)">
@@ -49,7 +49,7 @@ const yesterday = rest.filter((c) => c.time === 'Yesterday')
           <SlidersHorizontal size={13} /> Filter
         </span>
       </div>
-      <div class="flex-1 overflow-hidden">
+      <div class="conversations flex-1 overflow-hidden">
         <div class="px-4 pt-3 pb-1.5 text-[11px] font-medium text-(--faint)">Today</div>
         <div class:list={[animate && 'app-arrive']}>
           <MailRow conversation={arriving} focused />
@@ -57,7 +57,7 @@ const yesterday = rest.filter((c) => c.time === 'Yesterday')
         {today.map((c) => (
           <MailRow conversation={c} />
         ))}
-        <div class="px-4 pt-4 pb-1.5 text-[11px] font-medium text-(--faint)">Yesterday</div>
+        <div class="earlier px-4 pt-4 pb-1.5 text-[11px] font-medium text-(--faint)">Yesterday</div>
         {yesterday.map((c) => (
           <MailRow conversation={c} />
         ))}
@@ -79,6 +79,6 @@ const yesterday = rest.filter((c) => c.time === 'Yesterday')
           </span>
         </span>
       </footer>
-    </main>
+    </div>
   </div>
 </div>

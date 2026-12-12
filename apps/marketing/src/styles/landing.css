@@ -1,0 +1,181 @@
+/* Only the landing page imports this stylesheet. The two skies share a horizon. */
+:root {
+  --sky: url('/landscape/dawn.webp');
+  --color-night: light-dark(#f8f9fb, #0d1421);
+  --color-night-2: light-dark(#fff, #141e30);
+  --color-ink: light-dark(#101e37, #f8f9ff);
+  --color-ink-2: light-dark(#44526a, #c0cbdf);
+  --color-ink-3: light-dark(#59657a, #a4afc4);
+  --color-line: light-dark(#182c501c, #c1d5ff21);
+  --color-line-strong: light-dark(#182c5033, #c1d5ff3d);
+  --color-lavender: light-dark(#475b99, #afc5fe);
+  --editorial: 'Newsreader Variable', Georgia, serif;
+}
+
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+  --sky: url('/landscape/twilight.webp');
+}
+:root[data-appearance='light'] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance]) {
+    --sky: url('/landscape/twilight.webp');
+  }
+}
+
+.landing {
+  --section-gap: clamp(5rem, 9.5vw, 9rem);
+  --sky-ink: light-dark(#101e37, #fffdfa);
+  --sky-muted: light-dark(#273650, #f0f3ff);
+  --action-bg: light-dark(#13233d, #f8f9fc);
+  --action-fg: light-dark(#fff, #10203a);
+  --action-hover: light-dark(#253d60, #e1eaff);
+  --mark-rear-1: currentColor;
+  --mark-rear-2: currentColor;
+  --mark-rear-3: currentColor;
+  --mark-front-1: currentColor;
+  --mark-front-2: currentColor;
+  --mark-front-3: currentColor;
+}
+
+.landing .wrap {
+  max-width: 73rem;
+}
+
+.landing .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding-inline: 1.4rem;
+  min-height: 3.125rem;
+  border-radius: 100px;
+  font-size: 1rem;
+  font-weight: 580;
+  letter-spacing: -0.015em;
+  color: var(--action-fg);
+  background: var(--action-bg);
+  box-shadow:
+    inset 0 1px 0 #ffffff20,
+    0 1px 3px #101f3e1a,
+    0 6px 12px -5px #0c193530;
+  transition:
+    background-color 0.2s,
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+.landing .action:hover {
+  background: var(--action-hover);
+  transform: translateY(-2px);
+}
+.landing .action:active {
+  transform: translateY(0);
+}
+.landing .action.secondary {
+  color: var(--sky-ink);
+  background: light-dark(#fffcf67a, #ffffff12);
+  box-shadow:
+    inset 0 0 0 1px light-dark(#24355238, #ffffff5e),
+    inset 0 1px 1px #ffffff38;
+  backdrop-filter: blur(10px);
+}
+.landing .action.secondary:hover {
+  background: light-dark(#fffaf2c9, #ffffff25);
+}
+
+.landing h1,
+.landing h2 {
+  font-family: var(--editorial);
+  font-weight: 440;
+  font-size: clamp(2.6rem, 5vw, 4.25rem);
+  line-height: 1.03;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.landing h2 em,
+.landing h1 em {
+  font-weight: 400;
+}
+
+.landing .section {
+  margin-block-start: var(--section-gap);
+}
+
+.landing .intro {
+  max-width: 34rem;
+  font-size: clamp(1.05rem, 1.4vw, 1.2rem);
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  color: var(--color-ink-2);
+  text-wrap: pretty;
+}
+
+.landing button,
+.landing summary {
+  cursor: pointer;
+}
+
+.landing .app {
+  --accent: light-dark(#4e60bb, #b0baff);
+  --accent-solid: light-dark(#5265bf, #94a4fe);
+  --selected: light-dark(#e2e8fa, #313957);
+  --bg: light-dark(#fefeff, #161b26);
+  --sidebar: light-dark(#f2f4f9, #101520);
+  --border: light-dark(#23366312, #dae3ff12);
+  --border-strong: light-dark(#23366325, #dae3ff25);
+  --muted: light-dark(#657086, #a1aabe);
+  --secondary: light-dark(#48546a, #c0c8d8);
+  --text-strong: light-dark(#192436, #f4f7ff);
+}
+
+/* The same senders appear throughout the product tour. */
+.landing .sender-tile[data-portrait] {
+  border-radius: 50%;
+  color: transparent;
+  background: url('/portraits.webp') var(--portrait) / 300% 200%;
+  box-shadow: inset 0 0 0 1px #12274d12;
+}
+
+/* Stack the sender and subject on narrow screens in both the preview and live demo. */
+@media (max-width: 36rem) {
+  .landing .app .mail-row {
+    display: grid;
+    grid-template-columns: 5px minmax(0, 1fr) auto;
+    padding: 6px 13px;
+    gap: 0 10px;
+  }
+  .landing .app .mail-row .sender {
+    width: auto;
+  }
+  .landing .mail-row .sender-tile {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    width: 30px;
+    height: 30px;
+  }
+  .landing .mail-row .sender .truncate,
+  .landing .mail-row .content {
+    margin-left: 40px;
+  }
+  .landing .mail-row .content {
+    grid-area: 2 / 2 / 3 / -1;
+    font-size: 12px;
+  }
+  .landing .mail-row .dot {
+    grid-row: span 2;
+  }
+  .landing .mail-row .meta {
+    gap: 0.45rem;
+  }
+  .landing .mail-row .star:empty {
+    display: none;
+  }
+  .landing .mail-row time {
+    width: auto;
+  }
+}

@@ -14,9 +14,24 @@ export function AccountMark({ account, size = 16 }: { account: Account; size?: n
   )
 }
 
+// Position in the two-row sheet of fictional senders.
+const portraits: Record<string, string> = {
+  'Maya Chen': '0% 0%',
+  'Jonas Weber': '50% 0%',
+  'Priya Nair': '100% 0%',
+  'Alex Rivera': '0% 100%',
+  'Lena Hoffmann': '50% 100%',
+  'Daniel Fischer': '100% 100%',
+}
+
 export function SenderTile({ name, tint }: { name: string; tint: string }) {
   return (
-    <span className="sender-tile" style={{ '--tint': tint } as CSSProperties} aria-hidden="true">
+    <span
+      className="sender-tile"
+      data-portrait={portraits[name]}
+      style={{ '--tint': tint, '--portrait': portraits[name] } as CSSProperties}
+      aria-hidden="true"
+    >
       {initials(name)}
     </span>
   )
