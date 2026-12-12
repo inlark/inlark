@@ -206,6 +206,8 @@ export class ImapProvider implements MailProvider {
   private started = false
   private wakeLoop?: () => void
   private pending: 'none' | 'inbox' | 'all' = 'none'
+  private manualSync?: Promise<void>
+  private syncRequest?: { resolve: () => void; reject: (error: unknown) => void }
   private lastSync = 0
   private lastFull = new Map<string, number>()
   /** The server announced a flag change in the Inbox that a count alone may not show. */
@@ -523,6 +525,20 @@ export class ImapProvider implements MailProvider {
     if (this.pending !== 'all') this.pending = scope
     this.wakeLoop?.()
   }
+  /** Share one check across callers, even if a slow check outlives the window's wait. */
+  syncNow(): Promise<void> {
+    if (this.disposed) return Promise.reject(new ProviderError('offline', 'Account disconnected.'))
+    if (this.manualSync) return this.manualSync
+    this.manualSync = new Promise<void>((resolve, reject) => {
+      this.syncRequest = { resolve, reject }
+      if (this.started) this.requestSync('all')
+      else void this.syncPass('all', true).then(resolve, reject)
+    }).finally(() => {
+      this.syncRequest = undefined
+      this.manualSync = undefined
+    })
+    return this.manualSync
+  }
   private wait(ms: number) {
     return new Promise<void>((resolve) => {
       const timer = setTimeout(done, ms)
@@ -536,10 +552,16 @@ export class ImapProvider implements MailProvider {
   private async syncLoop() {
     let failures = 0
     while (!this.disposed) {
+      // A pass already under way when the user asks may have checked the Inbox too early.
+      const request = this.syncRequest
       try {
         const scope = this.pending === 'none' ? 'all' : this.pending
         this.pending = 'none'
-        await this.syncPass(scope)
+        await this.syncPass(scope, !!request)
+        if (request) {
+          this.syncRequest = undefined
+          request.resolve()
+        }
         failures = 0
         this.setState('connected')
         let more = true
@@ -547,6 +569,7 @@ export class ImapProvider implements MailProvider {
           more = await this.historicalBatch()
         if (!this.disposed && this.pending === 'none') await this.wait(this.timing.reconcileMs)
       } catch (error) {
+        request?.reject(error)
         if (this.disposed) break
         // Both wait for the user: a new sign-in, or a mailbox setting only they can change.
         if (isProviderError(error, 'authentication', 'imapDisabled'))
@@ -554,7 +577,9 @@ export class ImapProvider implements MailProvider {
         else if (isProviderError(error, 'network', 'tls', 'certificate'))
           this.setState('offline', error.message)
         failures++
-        await this.wait(Math.min(60_000, 1000 * 2 ** Math.min(failures, 6)))
+        // A request received during the failed pass should run before the automatic retry.
+        if (!this.syncRequest || this.syncRequest === request)
+          await this.wait(Math.min(60_000, 1000 * 2 ** Math.min(failures, 6)))
       }
     }
   }
@@ -592,7 +617,8 @@ export class ImapProvider implements MailProvider {
     const rank = (b: IndexedMailbox) => (isInbox(b.path) ? 0 : roles.has(b.path) ? 1 : 2)
     return boxes.filter((b) => !b.noSelect).sort((a, b) => rank(a) - rank(b))
   }
-  private async syncPass(scope: 'inbox' | 'all') {
+  private async syncPass(scope: 'inbox' | 'all', manual = false) {
+    if (manual) this.lastFailure = undefined
     const boxes = await this.run(async (port) => this.refreshFolders(port), true)
     let changed = false
     for (const box of this.ordered(boxes)) {
@@ -601,6 +627,7 @@ export class ImapProvider implements MailProvider {
       changed = (await this.run((port) => this.syncMailbox(port, box), true)) || changed
     }
     this.lastSync = Date.now()
+    if (manual) this.searches.clear()
     if (changed) this.emit({ type: 'changed', accountId: this.accountId })
     await this.emitProgress()
   }
@@ -1607,6 +1634,7 @@ export class ImapProvider implements MailProvider {
   }
   dispose() {
     this.disposed = true
+    this.syncRequest?.reject(new ProviderError('offline', 'Account disconnected.'))
     this.wakeLoop?.()
     for (const task of this.queue.splice(0))
       task.reject(new ProviderError('offline', 'Account disconnected.'))

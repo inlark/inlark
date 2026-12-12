@@ -564,6 +564,8 @@ export interface MailProvider {
   inspectCertificate?(server: 'incoming' | 'outgoing'): Promise<CertificateDetails | undefined>
   /** Releases resources asynchronously, e.g. closing a local index before its files are removed. */
   close?(): Promise<void>
+  /** For providers with a local index, wait for a fresh server check across all folders. */
+  syncNow?(): Promise<void>
   mailboxes(account: Account): Promise<Mailbox[]>
   identities(account: Account): Promise<Identity[]>
   query(
@@ -807,6 +809,8 @@ export interface DesktopMailAPI {
   updateAccountDetails(accountId: string, details: AccountDetails): Promise<Account[]>
   /** Replaces an IMAP account's aliases. The provider must already deliver and accept them. */
   setAliases(accountId: string, aliases: AliasInput[]): Promise<Account[]>
+  /** Check for new mail at the user's request, including accounts that need to reconnect. */
+  syncMail(): Promise<void>
   mailboxes(accountId: string): Promise<Mailbox[]>
   identities(accountId: string): Promise<Identity[]>
   query(query: MailQuery, cursor?: Record<string, number>): Promise<QueryPage>

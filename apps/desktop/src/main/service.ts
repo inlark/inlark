@@ -253,6 +253,8 @@ export class MailService {
   accounts: Account[] = []
   private connections: Connection[] = []
   private providers = new Map<string, MailProvider>()
+  private reconnecting = new Map<string, Promise<void>>()
+  private manualSync?: Promise<void>
   private sessionSecrets = new Map<string, Secrets>()
   /** Whether Microsoft refuses SMTP for the mailbox behind each sign-in, once that is known. */
   private graphKnown = new WeakMap<MicrosoftSession, boolean>()
@@ -1007,7 +1009,17 @@ export class MailService {
       : connection.outgoingLocalSecret
     return { password, outgoingPassword }
   }
-  reconnect = async (id: string): Promise<void> => {
+  reconnect = (id: string): Promise<void> => {
+    // Refresh can arrive while startup is still opening this account's index.
+    const pending = this.reconnecting.get(id)
+    if (pending) return pending
+    const connection = this.restoreConnection(id)
+    this.reconnecting.set(id, connection)
+    const clear = () => this.reconnecting.delete(id)
+    void connection.then(clear, clear)
+    return connection
+  }
+  private async restoreConnection(id: string) {
     const connection = this.connections.find((c) => c.id === id)
     if (!connection) throw new Error('Connection not found.')
     this.status(id, 'connecting')
@@ -1162,6 +1174,47 @@ export class MailService {
     await this.persistJournal()
     this.emit({ type: 'accounts', accounts: this.accounts })
     this.changed()
+  }
+  /** Explicit checks from the tray and window share a deadline, including any reconnects. */
+  syncMail = (): Promise<void> => {
+    if (this.manualSync) return this.manualSync
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Checking for new mail timed out. Try again shortly.')),
+        30_000,
+      )
+    })
+    this.manualSync = Promise.race([this.checkMail(), timeout]).finally(() => {
+      clearTimeout(timer)
+      this.manualSync = undefined
+    })
+    return this.manualSync
+  }
+  private async checkMail() {
+    const connections = this.connections
+    const results = await Promise.allSettled(
+      connections.map(async ({ id }) => {
+        const connected = this.accounts.some(
+          (a) => a.connectionId === id && a.status === 'connected',
+        )
+        if (!this.providers.has(id) || !connected) await this.reconnect(id)
+        const provider = this.providers.get(id)
+        if (!provider) throw new Error('Account disconnected.')
+        if (provider.syncNow) return provider.syncNow()
+        // Live providers check the server as part of the usual Inbox query.
+        await this.refreshConnection(id)
+        const failed = this.accounts.find((a) => a.connectionId === id && a.status !== 'connected')
+        if (failed) throw new Error(failed.error || 'Account disconnected.')
+      }),
+    )
+    // Let other accounts finish even when one fails, then explain the failure to the caller.
+    const failures = results.flatMap((result, i) =>
+      result.status === 'rejected'
+        ? [connections[i].name + ' · ' + friendlyError(result.reason)]
+        : [],
+    )
+    if (failures.length) throw new Error(failures.join('\n'))
   }
   mailboxes = (id: string) => this.guard(id, (p, a) => p.mailboxes(a))
   identities = (id: string) => this.guard(id, (p, a) => p.identities(a))

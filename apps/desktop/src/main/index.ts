@@ -18,7 +18,7 @@ import { StartupManager, startInTray, startupArgument } from './startup'
 import { requestBackground } from './startup-portal'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { ipcSchemas, type AppEvent, type Settings } from '@inlark/core'
+import { friendlyError, ipcSchemas, type AppEvent, type Settings } from '@inlark/core'
 import { JsonStore, preferSecretService } from './storage'
 import { MailService } from './service'
 import { imapProviders } from './imap-accounts'
@@ -95,6 +95,24 @@ function show() {
   if (!window) createWindow()
   window?.show()
   window?.focus()
+}
+let checkingFromTray = false
+async function checkFromTray() {
+  if (checkingFromTray) return
+  checkingFromTray = true
+  try {
+    await service.syncMail()
+    send({ type: 'changed' })
+  } catch (error) {
+    // The window may be hidden or closed when the user checks from the tray.
+    await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Couldn’t check for new mail',
+      detail: friendlyError(error),
+    })
+  } finally {
+    checkingFromTray = false
+  }
 }
 function trusted(event: Electron.IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame
@@ -242,7 +260,21 @@ else {
             { role: 'appMenu' },
             { role: 'fileMenu' },
             { role: 'editMenu' },
-            { role: 'viewMenu' },
+            // The default View menu reserves Cmd+R for reloading the window. Let the
+            // renderer handle it like F5 so the user's refresh bindings always apply.
+            {
+              label: 'View',
+              submenu: [
+                { role: 'forceReload' },
+                { role: 'toggleDevTools' },
+                { type: 'separator' },
+                { role: 'resetZoom' },
+                { role: 'zoomIn' },
+                { role: 'zoomOut' },
+                { type: 'separator' },
+                { role: 'togglefullscreen' },
+              ],
+            },
             { role: 'windowMenu' },
           ]),
         )
@@ -353,6 +385,7 @@ else {
         updateAccount: service.updateAccount,
         updateAccountDetails: service.updateAccountDetails,
         setAliases: service.setAliases,
+        syncMail: service.syncMail,
         mailboxes: service.mailboxes,
         identities: service.identities,
         query: service.query,
@@ -416,7 +449,7 @@ else {
         tray.setContextMenu(
           Menu.buildFromTemplate([
             { label: 'Open inlark', click: show },
-            { label: 'Check for new mail', click: () => void service.refresh() },
+            { label: 'Check for new mail', click: checkFromTray },
             { type: 'separator' },
             {
               label: 'Quit',

@@ -112,6 +112,68 @@ const restart = async () => {
   await vi.waitFor(() => expect(service.accounts[0]?.status).toBe('connected'))
 }
 
+describe('checking for new mail', () => {
+  it('shares a fresh check between the window and tray, leaving passive reloads local', async () => {
+    await service.connect(input)
+    await service.syncMail()
+    server.commands.length = 0
+    server.deliver('INBOX', { messageId: 'a@x', subject: 'New mail' })
+    await service.refresh()
+    expect((await service.query({ view: 'inbox' })).items).toEqual([])
+    expect(server.commands).toEqual([])
+
+    const check = service.syncMail()
+    expect(service.syncMail()).toBe(check)
+    await check
+    expect(server.commands.filter((c) => c === 'LIST')).toHaveLength(1)
+    expect((await service.query({ view: 'inbox' })).items).toMatchObject([{ subject: 'New mail' }])
+  })
+
+  it('reports a failure after the other accounts finish indexing', async () => {
+    await service.connect(input)
+    await service.connect({ ...input, connectionId: 'personal' })
+    server.deliver('INBOX', { messageId: 'a@x', subject: 'New mail' })
+    vi.spyOn(server.commandPorts[0], 'list').mockRejectedValueOnce(
+      new ProviderError('network', 'Server unreachable.'),
+    )
+    await expect(service.syncMail()).rejects.toThrow('Server unreachable.')
+    expect((await service.query({ view: 'inbox' })).items).toMatchObject([{ subject: 'New mail' }])
+  })
+
+  it('joins a reconnect, reports its failure and retries when the server returns', async () => {
+    await service.connect(input)
+    server.down = true
+    const reconnect = service.reconnect(input.connectionId!)
+    const check = service.syncMail()
+    await expect(Promise.all([reconnect, check])).rejects.toThrow('could not be reached')
+    await expect(check).rejects.toThrow('could not be reached')
+    expect(server.commandPorts).toHaveLength(2)
+    server.down = false
+    server.deliver('INBOX', { messageId: 'a@x', subject: 'New mail' })
+    await service.syncMail()
+    expect((await service.query({ view: 'inbox' })).total).toBe(1)
+  })
+
+  it('bounds the wait for a stalled check and allows a later check', async () => {
+    await service.connect(input)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      vi.spyOn(ImapProvider.prototype, 'syncNow').mockImplementationOnce(
+        () => new Promise(() => {}),
+      )
+      const result = expect(service.syncMail()).rejects.toThrow('timed out')
+      await vi.advanceTimersByTimeAsync(30_000)
+      await result
+      await service.syncMail()
+      // Let the service publish the new indexing progress.
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('IMAP account setup', () => {
   it('checks incoming and outgoing servers separately and saves nothing', async () => {
     verify.mockRejectedValueOnce(
