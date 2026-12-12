@@ -50,7 +50,7 @@ import {
 import { api } from './api'
 import { SenderAvatar } from './SenderAvatar'
 import { useResolvedTheme, token } from './theme'
-import { formatBytes, longDate, messageDate } from './mail-date'
+import { formatBytes, longDate, messageDate, shortDate } from './mail-date'
 import { AccountMark } from './AccountMark'
 import { HintIconButton } from './HintIconButton'
 import { actionLimit } from './account-limits'
@@ -749,9 +749,10 @@ function UnsubscribeButton({ state, onClick }: { state: UnsubscribeState; onClic
           <Button
             variant="ghost"
             className={cn(
-              'unsubscribe-button min-h-7.25 h-7.25 py-0 pr-2.5 pl-2 gap-1.5 [&_svg]:shrink-0 disabled:opacity-100 @max-[440px]/mail:w-7.25 @max-[440px]/mail:p-1.25 @max-[440px]/mail:[&_span]:hidden unsubscribe-' +
-                state,
-              state === 'pending' ? ' text-muted' : state === 'done' ? ' text-success' : '',
+              'unsubscribe-button h-8 shrink-0 gap-1.5 py-0 pr-2.5 pl-2 disabled:opacity-100',
+              '@max-[580px]/mail:w-8 @max-[580px]/mail:p-1.25 @max-[580px]/mail:[&_span]:hidden',
+              'unsubscribe-' + state,
+              state === 'pending' ? 'text-muted' : state === 'done' ? 'text-success' : '',
             )}
             aria-label={
               state === 'available'
@@ -914,21 +915,21 @@ export function Reader({
     <div className="reader-page flex-1 flex flex-col min-h-0 relative">
       <div
         className={cn(
-          'reader-toolbar h-14.25 border-b border-solid border-b-border flex items-center py-0 px-5 gap-1.25 shrink-0',
-          '@max-[680px]/mail:py-0 @max-[680px]/mail:px-4 @max-[680px]/mail:gap-[2px] @max-[440px]/mail:py-0',
-          '@max-[440px]/mail:px-2.5 @max-[440px]/mail:[&>.toolbar-divider]:my-0',
-          '@max-[440px]/mail:[&>.toolbar-divider]:mx-[2px]',
+          'reader-toolbar flex h-13 shrink-0 items-center gap-1 border-b border-border px-5',
+          '[&_.button-icon]:size-8 [&_.button-icon]:shrink-0 [&_.button-icon[data-popup-open]]:bg-hover',
+          '@max-[680px]/mail:gap-0.5 @max-[680px]/mail:px-4 @max-[680px]/mail:[&_.button-icon]:size-7.25',
+          '@max-[440px]/mail:px-2.5 @max-[440px]/mail:[&>.toolbar-divider]:mx-0.5',
         )}
       >
         <Button
           variant="ghost"
-          className="reader-back [&_span]:overflow-hidden [&_span]:text-ellipsis @max-[680px]/mail:[&_span]:hidden max-w-45 -ml-1.5"
+          className="reader-back -ml-1.5 min-w-9 max-w-45 text-[13px] @max-[680px]/mail:px-2"
           aria-label={'Back to ' + backLabel.toLowerCase()}
           onClick={onBack}
           title={'Back' + (keys('back') ? ' · ' + keys('back') : '')}
         >
-          <ArrowLeft size={16} />
-          <span>{backLabel}</span>
+          <ArrowLeft size={17} />
+          <span className="truncate @max-[680px]/mail:hidden">{backLabel}</span>
         </Button>
         <span className="toolbar-divider w-[1px] h-4.25 bg-border-strong my-0 mx-1" />
         {offersAction(view, 'archive') && (
@@ -939,7 +940,7 @@ export function Reader({
             hint={moveLimit}
             onClick={() => onAction('archive')}
           >
-            <Archive size={16} />
+            <Archive size={17} />
           </HintIconButton>
         )}
         {offersAction(view, 'trash') && (
@@ -950,7 +951,7 @@ export function Reader({
             hint={moveLimit}
             onClick={() => onAction('trash')}
           >
-            <Trash2 size={16} />
+            <Trash2 size={17} />
           </HintIconButton>
         )}
         <IconButton
@@ -959,7 +960,7 @@ export function Reader({
           shortcut={keys('unread')}
           onClick={() => onAction('unread')}
         >
-          <Mail size={16} />
+          <Mail size={17} />
         </IconButton>
         <IconButton
           disabled={busy}
@@ -968,7 +969,7 @@ export function Reader({
           shortcut={keys('star')}
           onClick={() => onAction(starred ? 'unstar' : 'star')}
         >
-          <Star size={16} className={cn(starred && 'starred [&:is(svg)]:fill-current text-star')} />
+          <Star size={17} className={cn(starred && 'starred [&:is(svg)]:fill-current text-star')} />
         </IconButton>
         <Dropdown
           trigger={
@@ -1040,12 +1041,13 @@ export function Reader({
         )}
         <div
           className={cn(
-            'reader-navigation ml-auto flex gap-1.5 items-center [&>span]:text-[11px] [&>span]:text-muted [&>span]:mr-2.5',
-            '[&>span]:tabular-nums [&>span]:whitespace-nowrap @max-[680px]/mail:gap-[2px] @max-[680px]/mail:[&>span]:mr-1',
-            '@max-[440px]/mail:[&>span]:text-[10px]',
+            'reader-navigation ml-auto flex min-w-17 items-center gap-1 text-[12px] text-muted tabular-nums',
+            '@max-[680px]/mail:gap-0.5 @max-[440px]/mail:text-[10px]',
           )}
         >
-          <span role="status">{busy ? 'Updating…' : position}</span>
+          <span className="mr-2 truncate @max-[680px]/mail:mr-1" role="status">
+            {busy ? 'Updating…' : position}
+          </span>
           <IconButton
             label="Previous conversation"
             shortcut={keys('previous')}
@@ -1069,20 +1071,14 @@ export function Reader({
         ref={scroller}
         tabIndex={-1}
       >
-        <div
-          className={cn(
-            'reader-content w-[min(840px,_100%)] my-0 mx-auto pt-10 pb-12 px-10 [&_h1]:text-[27px] [&_h1]:font-[550]',
-            '[&_h1]:tracking-[-0.7px] [&_h1]:leading-[1.4] [&_h1]:mt-3.5 [&_h1]:mb-7.5 [&_h1]:mx-0',
-            '[&_h1]:[overflow-wrap:anywhere] @max-[680px]/mail:py-7 @max-[680px]/mail:px-6.5',
-            '@max-[680px]/mail:[&_h1]:text-[24px] @max-[680px]/mail:[&_h1]:mb-6 @max-[440px]/mail:py-6.5',
-            '@max-[440px]/mail:px-5',
-          )}
-        >
-          <div className="reader-eyebrow [&>span:last-child]:text-muted flex gap-2.25 items-center text-[11px] text-secondary">
+        <div className="reader-content mx-auto w-full max-w-210 px-10 pt-8 pb-10 @max-[680px]/mail:px-6.5 @max-[680px]/mail:py-6 @max-[440px]/mail:px-5">
+          <div className="reader-eyebrow flex items-center gap-2 text-[12px] text-muted">
             <AccountMark account={account} size={16} />
-            <span title={account.email}>{account.name}</span>
-            <ChevronRight size={11} />
-            <span>
+            <span className="max-w-1/2 truncate font-medium text-secondary" title={account.email}>
+              {account.name}
+            </span>
+            <ChevronRight size={12} className="shrink-0 text-faint" />
+            <span className="truncate">
               {history.length > 1
                 ? history.length +
                   ' messages · ' +
@@ -1091,7 +1087,9 @@ export function Reader({
                 : 'Conversation'}
             </span>
           </div>
-          <h1>{newest.subject || '(No subject)'}</h1>
+          <h1 className="mt-3 mb-5.5 text-[26px] leading-[1.3] font-semibold tracking-[-0.025em] text-strong [overflow-wrap:anywhere] @max-[680px]/mail:text-[23px]">
+            {newest.subject || '(No subject)'}
+          </h1>
           <div className="conversation-messages">
             {[...history, ...drafts].map((message) => {
               if (foldedIds.has(message.id))
@@ -1099,16 +1097,15 @@ export function Reader({
                   <button
                     key="folded"
                     className={cn(
-                      'folded-messages [&_span]:absolute [&_span]:-top-2.75 [&_span]:py-[2px] [&_span]:px-2.5 [&_span]:text-[11px]',
-                      '[&_span]:text-muted [&_span]:bg-background [&_span]:border [&_span]:border-solid [&_span]:border-border-strong',
-                      '[&_span]:rounded-[11px] [&_span]:transition-[color,border-color] [&_span]:duration-120 [&_span]:ease-[ease]',
-                      '[&:hover_span]:text-foreground [&:hover_span]:border-foreground/30 [&+.message-card]:border-t-0',
-                      '[&+.message-card]:pt-0 relative flex justify-center w-full h-8.5 m-0 p-0 border-0 border-t border-solid',
-                      'border-t-border-strong bg-none bg-transparent',
+                      'folded-messages mb-4 flex w-full items-center text-[12px] text-secondary hover:text-strong',
+                      'before:h-px before:flex-1 before:bg-border-strong after:h-px after:flex-1 after:bg-border-strong',
+                      '[&+.message-card]:border-t-0 [&+.message-card]:pt-0 [&:hover_span]:bg-hover',
                     )}
                     onClick={() => setShowAll(true)}
                   >
-                    <span>{folded.length} earlier messages</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border-strong px-3 py-1 transition-colors">
+                      {folded.length} earlier messages <ChevronDown size={13} />
+                    </span>
                   </button>
                 ) : null
               const open = expanded.has(message.id) || messages.length === 1
@@ -1121,16 +1118,15 @@ export function Reader({
               return (
                 <article
                   className={cn(
-                    'message-card py-6 px-0 border-t border-solid border-t-border-strong',
+                    'message-card border-t border-border-strong py-5',
+                    !open && 'collapsed-message py-3.5',
                     draft &&
-                      'draft-message mt-1.5 mb-0 -mx-5 pt-4.5 pb-5 px-5 border border-dashed border-foreground/22 rounded-xl [&+.draft-message]:mt-2.5 [&.collapsed-message]:pt-3.5 [&.collapsed-message]:pb-3.5 [&.collapsed-message_.message-heading]:opacity-100 [&_.sender-name]:flex [&_.sender-name]:items-center [&_.sender-name]:gap-2 [&_.sender-name]:text-secondary [&_.sender-name]:font-medium [&_.message-content]:pt-4.5',
-                    !open &&
-                      'collapsed-message [&_.message-heading]:opacity-70 py-4.5 px-0 [&:hover_.message-heading]:opacity-100',
+                      'draft-message -mx-5 mt-1.5 rounded-xl border border-dashed border-foreground/22 px-5 [&+.draft-message]:mt-2.5',
                   )}
                   aria-label={draft ? 'Draft, not sent' : undefined}
                   key={message.id}
                 >
-                  <div className="message-heading flex gap-3 items-center [&_time]:text-muted [&_time]:text-[11px] [&_time]:whitespace-nowrap @max-[680px]/mail:gap-2.25 @max-[680px]/mail:[&_time_span]:hidden">
+                  <div className="message-heading flex items-center gap-3 @max-[680px]/mail:gap-2.25">
                     {draft ? (
                       <span
                         className="draft-mark grid place-items-center w-8.75 h-8.75 shrink-0 border border-dashed border-foreground/28 rounded-full text-muted"
@@ -1148,27 +1144,49 @@ export function Reader({
                       />
                     )}
                     <button
-                      className="message-person flex flex-col min-w-0 flex-1 items-start text-left bg-none bg-transparent border-0 p-0 disabled:cursor-default disabled:opacity-100"
+                      className="message-person flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left disabled:opacity-100 [&:enabled:hover_.message-to]:text-foreground"
                       onClick={() => toggle(message.id, setExpanded)}
                       aria-expanded={open}
+                      title={
+                        messages.length === 1
+                          ? undefined
+                          : open
+                            ? 'Collapse message'
+                            : 'Expand message'
+                      }
                       disabled={messages.length === 1}
                     >
                       {draft ? (
-                        <span className="sender-name text-[13px] font-[550] max-w-full overflow-hidden text-ellipsis">
+                        <span className="sender-name flex max-w-full flex-wrap items-center gap-2 text-[13px] font-medium text-secondary">
                           <span className="draft-badge py-0 px-1.5 rounded-xs bg-draft/14 text-draft text-[11px] font-[550] leading-[18px]">
                             Draft
                           </span>
                           Not sent yet
                         </span>
                       ) : (
-                        <span className="sender-name text-[13px] font-[550] max-w-full overflow-hidden text-ellipsis">
-                          {sender?.name || sender?.email}
-                          <span className="sender-address font-normal text-[11px] text-muted ml-2 @max-[900px]/mail:hidden">
-                            {sender?.name ? sender.email : ''}
+                        <span
+                          className={cn(
+                            'sender-name flex max-w-full items-baseline gap-x-2',
+                            open ? 'flex-wrap text-strong' : 'text-secondary',
+                          )}
+                        >
+                          <span
+                            className="truncate text-[13px] font-semibold"
+                            title={sender && formatAddress(sender)}
+                          >
+                            {sender?.name || sender?.email}
                           </span>
+                          {sender?.name && (
+                            <span
+                              className="sender-address truncate text-[12px] text-muted"
+                              title={sender.email}
+                            >
+                              {sender.email}
+                            </span>
+                          )}
                         </span>
                       )}
-                      <span className="message-to text-muted text-[11px] mt-[3px] whitespace-nowrap overflow-hidden text-ellipsis max-w-full">
+                      <span className="message-to max-w-full truncate text-[12px] text-muted transition-colors">
                         {!open
                           ? message.preview
                           : recipients.length
@@ -1191,10 +1209,18 @@ export function Reader({
                         aria-label="Encrypted"
                       />
                     )}
-                    <time dateTime={message.receivedAt} title={longDate(message.receivedAt)}>
+                    <time
+                      className="shrink-0 text-[12px] whitespace-nowrap text-muted tabular-nums"
+                      dateTime={message.receivedAt}
+                      title={longDate(message.receivedAt)}
+                    >
                       {draft && 'Saved '}
-                      {when.date}
-                      <span> · {when.time}</span>
+                      <span className="@max-[680px]/mail:hidden">
+                        {when.date} · {when.time}
+                      </span>
+                      <span className="hidden @max-[680px]/mail:inline">
+                        {shortDate(message.receivedAt)}
+                      </span>
                     </time>
                     {/* Shown while the email is dark, and kept after switching it by hand, so the
                         way back never disappears. Untouched white emails look as they always did. */}
@@ -1218,11 +1244,12 @@ export function Reader({
                     {!draft && (
                       <IconButton
                         label="Message details"
+                        className="aria-expanded:bg-hover aria-expanded:text-strong"
                         aria-expanded={details.has(message.id)}
                         onClick={() => toggle(message.id, setDetails)}
                       >
                         <ChevronDown
-                          size={13}
+                          size={15}
                           className={cn(
                             'details-chevron transition-[transform] duration-140 ease-[ease] [&.open]:transform-[rotate(180deg)]',
                             details.has(message.id) && 'open',
@@ -1234,9 +1261,9 @@ export function Reader({
                   {details.has(message.id) && (
                     <dl
                       className={cn(
-                        'message-details grid grid-cols-[70px_1fr] gap-1.5 py-3.5 px-4 mt-4 mb-0 mr-0 ml-11.75 bg-surface rounded-[7px]',
-                        'text-[11px] [&_dt]:text-muted [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere] [&+.message-content]:pt-4.5',
-                        '@max-[680px]/mail:ml-0',
+                        'message-details mt-4 ml-11.75 grid grid-cols-[max-content_minmax(0,_1fr)] gap-x-4 gap-y-1.5',
+                        'rounded-lg border border-border-strong bg-surface px-4 py-3.5 text-[12px] @max-[680px]/mail:ml-0',
+                        '[&_dt]:text-muted [&_dd]:select-text [&_dd]:[overflow-wrap:anywhere]',
                       )}
                     >
                       <dt>From</dt>
@@ -1266,7 +1293,7 @@ export function Reader({
                     </dl>
                   )}
                   {open && (
-                    <div className="message-content pt-6 pb-[2px] pr-0 pl-11.75 @max-[680px]/mail:pl-0">
+                    <div className="message-content pt-5 pl-11.75 @max-[680px]/mail:pl-0">
                       {!loading && !(message.security && withheld(message.security)) && (
                         <AuthAction key={message.id} message={message} />
                       )}
@@ -1288,18 +1315,13 @@ export function Reader({
                             return (
                               <div
                                 className={cn(
-                                  'attachment-card flex items-center border border-solid border-border-strong rounded-lg p-2.75 max-w-full',
-                                  'bg-surface [&>button:not(.button)]:border-0 [&>button:not(.button)]:bg-none',
-                                  '[&>button:not(.button)]:bg-transparent [&>button:not(.button)]:text-left [&>button:not(.button)]:p-0',
-                                  '[&>button:not(.button)]:min-w-0 [&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis',
-                                  '[&_strong]:whitespace-nowrap [&_strong]:text-[11px] [&_strong]:font-medium [&_span]:text-muted',
-                                  '[&_span]:text-[11px] py-1.5 pr-1.5 pl-2 gap-1 transition-[border-color] duration-120 ease-[ease]',
-                                  'hover:border-foreground/22',
+                                  'attachment-card flex max-w-full items-center gap-1 rounded-lg border border-border-strong bg-surface pr-1.5',
+                                  'transition-colors hover:border-foreground/25 focus-within:border-foreground/25',
                                 )}
                                 key={attachment.blobId}
                               >
                                 <button
-                                  className="attachment-open flex items-center gap-2.5 min-w-0 max-w-65 py-[3px] pr-1 pl-0 border-0 bg-none bg-transparent text-left"
+                                  className="attachment-open flex min-w-0 max-w-70 items-center gap-2.5 rounded-[7px] py-2 pr-2.5 pl-2 text-left transition-colors hover:bg-hover focus-visible:-outline-offset-2"
                                   title={'Open ' + attachment.name}
                                   onClick={() =>
                                     void api
@@ -1310,22 +1332,25 @@ export function Reader({
                                   <span className="attachment-icon grid place-items-center w-8.5 h-8.5 shrink-0 p-0 rounded-[7px] text-primary bg-primary-tint">
                                     <Icon size={18} strokeWidth={1.6} />
                                   </span>
-                                  <span className="attachment-label [&>span]:block [&>span]:mt-[1px] min-w-0">
-                                    <strong>{attachment.name}</strong>
-                                    <span>
+                                  <span className="attachment-label min-w-0">
+                                    <strong className="block truncate text-[12px] font-[550] text-strong">
+                                      {attachment.name}
+                                    </strong>
+                                    <span className="mt-0.5 block text-[11px] text-muted">
                                       {extension(attachment.name)} · {formatBytes(attachment.size)}
                                     </span>
                                   </span>
                                 </button>
                                 <IconButton
                                   label={'Save ' + attachment.name}
+                                  className="shrink-0"
                                   onClick={() =>
                                     void api
                                       .attachment(account.id, attachment, false)
                                       .catch((e) => notify(friendlyError(e), 'error'))
                                   }
                                 >
-                                  <Download size={14} />
+                                  <Download size={16} />
                                 </IconButton>
                               </div>
                             )
@@ -1333,7 +1358,7 @@ export function Reader({
                         </div>
                       )}
                       {draft && (
-                        <div className="draft-message-actions flex gap-1.5 mt-4">
+                        <div className="draft-message-actions mt-4 flex flex-wrap gap-1.5">
                           <Button onClick={() => onEditDraft(message)}>
                             <PencilEdit size={14} />
                             Continue editing
@@ -1353,34 +1378,29 @@ export function Reader({
           {last && (
             <div
               className={cn(
-                'reply-panel mt-3 mb-0 mr-0 ml-11.75 border border-solid border-border-strong rounded-xl',
-                'bg-[color-mix(in_srgb,_var(--surface)_45%,_var(--bg))] overflow-hidden @max-[680px]/mail:ml-0',
+                'reply-panel mt-2 ml-11.75 flex flex-wrap items-center gap-1 rounded-xl border border-border-strong bg-surface p-1.5',
+                '[&_.button]:min-h-9 [&_.button]:focus-visible:outline-offset-0 [&_.shortcut-keys]:flex-wrap @max-[680px]/mail:ml-0',
               )}
             >
-              <button
-                className={cn(
-                  'reply-prompt flex items-center gap-3.25 w-full bg-none bg-transparent border-0 text-left p-5 text-muted',
-                  'hover:bg-hover [&>span:not(.shortcut-keys)]:flex-1 [&>span:not(.shortcut-keys)]:min-w-0 [&_strong]:block',
-                  '[&_strong]:text-foreground [&_strong]:text-[13px] [&_strong]:font-medium [&_strong]:overflow-hidden',
-                  '[&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_span_span]:block [&_span_span]:text-[12px]',
-                  '[&_span_span]:mt-1',
-                )}
+              <Button
+                variant="ghost"
+                className="reply-prompt min-w-0 flex-[1_1_180px] justify-start gap-2.5 text-left text-[13px] text-strong"
                 onClick={() => onReply(last, 'reply')}
               >
-                <Reply size={17} />
-                <span>
-                  <strong>Reply to {last.from[0]?.name || last.from[0]?.email || 'sender'}</strong>
+                <Reply size={17} className="text-primary" />
+                <span className="truncate">
+                  Reply to {last.from[0]?.name || last.from[0]?.email || 'sender'}
                 </span>
-                <ShortcutHint id="reply" />
-              </button>
-              <div className="reply-bar flex gap-2.5 pt-0 pb-3 pr-3.5 pl-11.25 [&_.button]:text-[11px] @max-[680px]/mail:pl-11 [&_kbd]:ml-[2px] [&_kbd]:h-4 [&_kbd]:min-w-4 [&_kbd]:text-[9px]">
+                <ShortcutHint id="reply" className="max-w-1/2" />
+              </Button>
+              <div className="reply-bar flex max-w-full flex-wrap gap-1 [&_.button]:max-w-full">
                 <Button variant="ghost" onClick={() => onReply(last, 'replyAll')}>
-                  <ReplyAll size={14} />
+                  <ReplyAll size={16} />
                   Reply all
                   <ShortcutHint id="replyAll" />
                 </Button>
                 <Button variant="ghost" onClick={() => onReply(last, 'forward')}>
-                  <Forward size={14} />
+                  <Forward size={16} />
                   Forward
                   <ShortcutHint id="forward" />
                 </Button>

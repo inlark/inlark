@@ -29,6 +29,7 @@ const ListConversationRow = memo(function ListConversationRow({
   focused,
   busy,
   remoteImages,
+  showAccount,
   view,
   onOpen,
   onFocus,
@@ -42,6 +43,7 @@ const ListConversationRow = memo(function ListConversationRow({
   focused: boolean
   busy: boolean
   remoteImages: boolean
+  showAccount: boolean
   view: View
   onOpen: (conversation: Conversation) => void
   onFocus: (key: string) => void
@@ -60,6 +62,7 @@ const ListConversationRow = memo(function ListConversationRow({
       onSelect={(range) => onSelect(conversation.key, range)}
       busy={busy}
       remoteImages={remoteImages}
+      showAccount={showAccount}
       onArchive={
         offersAction(view, 'archive') ? () => onAction('archive', conversation) : undefined
       }
@@ -70,6 +73,55 @@ const ListConversationRow = memo(function ListConversationRow({
     />
   )
 })
+
+const dateGroup =
+  'date-group flex h-9 items-center border-b border-border bg-strong/2 px-(--mail-gutter) text-[12px] font-medium text-secondary'
+
+const placeholder = cn(
+  'block h-2.5 rounded-xs bg-[linear-gradient(90deg,var(--skeleton),transparent,var(--skeleton))]',
+  '[background-size:200%_100%] motion-safe:animate-[shimmer_1.4s_ease-in-out_infinite]',
+)
+
+/** Reserve the date heading and the same row heights as the incoming mail. */
+export function ConversationListSkeleton() {
+  return (
+    <div
+      className="list-skeleton flex-1 overflow-hidden [&>div:nth-child(n+7)]:opacity-60 [&>div:nth-child(n+9)]:opacity-30"
+      aria-busy="true"
+      aria-label="Loading mail"
+      role="status"
+    >
+      <div className={dateGroup}>
+        <span className={cn(placeholder, 'w-10')} />
+      </div>
+      {Array.from({ length: 9 }, (_, i) => (
+        <div
+          key={i}
+          className="flex h-(--row-height) items-center gap-4 border-b border-border px-(--mail-gutter) @max-[900px]/mail:gap-3"
+        >
+          <span className="w-4" />
+          <div className="flex w-[clamp(112px,14cqw,180px)] items-center gap-2.5">
+            <span
+              className={cn(
+                placeholder,
+                'size-7 shrink-0 rounded-[7px] [.density-compact_&]:size-6 @max-[760px]/mail:hidden',
+              )}
+            />
+            <span className={placeholder} style={{ width: 46 + ((i * 11) % 24) + '%' }} />
+          </div>
+          <div className="grid flex-1 gap-2.5">
+            <span className={placeholder} style={{ width: 40 + ((i * 23) % 35) + '%' }} />
+            <span
+              className={cn(placeholder, 'opacity-55 [.density-compact_&]:hidden')}
+              style={{ width: 55 + ((i * 17) % 30) + '%' }}
+            />
+          </div>
+          <span className={cn(placeholder, 'mr-8 w-11')} />
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function ConversationList({
   conversations,
@@ -82,6 +134,7 @@ export function ConversationList({
   focused,
   busy,
   remoteImages,
+  showAccount,
   view,
   hasNextPage,
   isFetchingNextPage,
@@ -105,6 +158,7 @@ export function ConversationList({
   focused: string
   busy: boolean
   remoteImages: boolean
+  showAccount: boolean
   view: View
   hasNextPage: boolean
   isFetchingNextPage: boolean
@@ -175,7 +229,7 @@ export function ConversationList({
       const sender = list.querySelector<HTMLElement>('.row-sender')
       if (!sender) return
       const style = getComputedStyle(sender)
-      context.font = `550 ${style.fontSize} ${style.fontFamily}`
+      context.font = `570 ${style.fontSize} ${style.fontFamily}`
       const gap = parseFloat(style.columnGap) || 0
       const avatar = sender.querySelector<HTMLElement>('.avatar')
       const avatarWidth =
@@ -248,7 +302,7 @@ export function ConversationList({
     <div
       className={cn(
         'mail-list flex-1 overflow-auto min-h-0 outline-none [overflow-anchor:none] [scrollbar-gutter:stable] pb-4',
-        'focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)] focus-visible:rounded-none [&:has(.selected)]:pb-22',
+        'focus-visible:rounded-none focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)] [&:has(.selected)]:pb-22',
         '[&:has(.selected)_.row-selector_.checkbox]:opacity-100 [&:has(.selected)_.unread-dot]:opacity-0',
       )}
       ref={listRef}
@@ -291,15 +345,7 @@ export function ConversationList({
               }}
             >
               {'group' in row ? (
-                <div
-                  className={cn(
-                    'date-group h-9 flex items-center py-0 px-7 text-muted text-[11px] font-medium bg-background border-b',
-                    'border-solid border-b-border @max-[900px]/mail:pl-5.5 @max-[900px]/mail:pr-5.5 @max-[680px]/mail:py-0',
-                    '@max-[680px]/mail:px-5',
-                  )}
-                >
-                  {row.group}
-                </div>
+                <div className={dateGroup}>{row.group}</div>
               ) : (
                 <ListConversationRow
                   conversation={row.conversation}
@@ -308,6 +354,7 @@ export function ConversationList({
                   focused={focused === row.conversation.key}
                   busy={busy}
                   remoteImages={remoteImages}
+                  showAccount={showAccount}
                   view={view}
                   onOpen={onOpen}
                   onFocus={onFocus}

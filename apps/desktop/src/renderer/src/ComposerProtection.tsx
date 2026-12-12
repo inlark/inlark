@@ -69,7 +69,7 @@ export function ProtectionMenu({
           size="small"
           variant="ghost"
           className={cn(
-            'compose-protection-trigger ml-auto h-7.25 gap-1.5 px-2.25 data-popup-open:bg-hover',
+            'compose-protection-trigger ml-auto h-8 gap-1.5 px-2.25 text-[12px] data-popup-open:bg-hover',
             '[&[data-popup-open]_.chevron]:transform-[rotate(180deg)]',
             mode === 'encrypt' &&
               'text-primary bg-primary-tint [&:hover:not(:disabled)]:text-primary [&:hover:not(:disabled)]:bg-primary-tint',
@@ -77,7 +77,7 @@ export function ProtectionMenu({
           aria-label={'Protection: ' + current.current}
           title={shortcut ? 'Encrypt or stop encrypting · ' + shortcut : undefined}
         >
-          <Icon size={14} />
+          <Icon size={15} />
           {current.current}
           <ChevronDown
             size={12}
@@ -248,15 +248,15 @@ export function ProtectionBar({
             type="button"
             key={recipient.email}
             className={cn(
-              'inline-flex items-center gap-1.25 h-5.5 px-2 rounded-xl border border-solid border-danger/35 bg-transparent',
-              'text-[11px] text-danger whitespace-nowrap transition-[background] duration-120 hover:bg-danger/10',
+              'inline-flex max-w-full items-center gap-1.25 min-h-6 px-2 rounded-lg border border-danger/35',
+              'text-[11px] text-danger transition-colors duration-120 hover:bg-danger/10',
             )}
             title={'Review the key for ' + recipient.email}
             onClick={() => onReview(recipient.email)}
           >
             <LockOpen size={11} />
-            {nameOf(recipient.email)}
-            <span className="text-danger/75">
+            <span className="truncate">{nameOf(recipient.email)}</span>
+            <span className="shrink-0 text-danger">
               · {recipientProblems[recipient.status as keyof typeof recipientProblems]}
             </span>
           </button>
@@ -279,7 +279,7 @@ export function ProtectionBar({
     <div
       role="status"
       className={cn(
-        'compose-protection flex items-start gap-2.5 py-2.25 px-6 text-[11px] leading-[1.55] shrink-0',
+        'compose-protection flex items-start gap-2.5 py-2.25 px-6 text-[12px] leading-[1.55] shrink-0',
         'border-b border-solid border-b-border',
         tone === 'calm' && 'bg-primary-tint text-secondary [&>.protection-icon]:text-primary',
         tone === 'neutral' &&
@@ -291,7 +291,7 @@ export function ProtectionBar({
       <span className="protection-icon flex shrink-0 mt-[2px]">
         {Icon ? <Icon size={13} /> : <Spinner size={13} />}
       </span>
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
         <span>{text}</span>
         {detail}
         {earlierPlaintext && mode === 'encrypt' && (

@@ -202,11 +202,11 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
       <div className="shortcut-toolbar flex items-center gap-2.5 [&>.button]:shrink-0 [&>.button]:text-secondary">
         <label
           className={cn(
-            'shortcut-search flex-1 flex items-center gap-2 h-8 py-0 px-2.5 text-muted bg-field border border-solid',
+            'shortcut-search flex-1 min-w-0 flex items-center gap-2 h-9 py-0 px-2.5 text-muted bg-field border border-solid',
             'border-border-strong rounded-[7px] transition-[border-color,box-shadow] duration-120 ease-[ease]',
             'focus-within:border-primary-solid focus-within:shadow-[0_0_0_3px_var(--accent-tint)] [&_input]:h-full',
             '[&_input]:p-0 [&_input]:text-[12px] [&_input]:bg-none [&_input]:bg-transparent [&_input]:border-0',
-            '[&_input::-webkit-search-cancel-button]:hidden',
+            '[&_input]:min-w-0 [&_input:focus-visible]:outline-none [&_input::-webkit-search-cancel-button]:hidden',
           )}
         >
           <Search size={14} />
@@ -245,7 +245,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
       <div
         className={cn(
           'shortcut-sections [columns:2_280px] [&_section]:break-inside-avoid [&_section]:mb-5.5 [&_h3]:mt-0 [&_h3]:mb-1',
-          '[&_h3]:mx-0 gap-x-9',
+          '[&_h3]:mx-0 gap-x-6',
         )}
       >
         {shortcutSections.map((section) => {
@@ -253,9 +253,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
           if (!items.length) return null
           return (
             <section key={section}>
-              <h3 className="mt-0 mb-1 mx-0 text-[11px] font-medium text-muted [.settings-content_&]:tracking-[-0.5px]">
-                {section}
-              </h3>
+              <h3 className="text-[13px] font-semibold text-strong">{section}</h3>
               {items.map((definition) => {
                 const { id } = definition
                 const name = shortcutName(definition)
@@ -270,15 +268,16 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
                     )}
                     key={id}
                   >
-                    <div className="shortcut-row flex items-center justify-between gap-3 min-h-8.5 text-[12px] text-secondary">
-                      <span className="shortcut-label [&_small]:text-[10px] [&_small]:text-faint flex flex-col min-w-0 py-1.5 px-0">
+                    <div className="shortcut-row flex items-center justify-between gap-2 min-h-9 text-[12px] text-foreground">
+                      <span className="shortcut-label [&_small]:text-[11px] [&_small]:text-muted flex flex-col min-w-0 py-1.5">
                         {definition.label}
                         {'description' in definition && <small>{definition.description}</small>}
                       </span>
                       <span
                         className={cn(
                           'shortcut-bindings [&>.button]:w-6 [&>.button]:h-6 [&>.button]:min-h-6 [&>.button]:p-1 [&>.button]:text-muted',
-                          '[&>.shortcut-reset]:text-primary flex flex-wrap items-center justify-end gap-[2px] py-1 px-0',
+                          '[&>.shortcut-reset]:text-primary flex max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-[2px] py-1',
+                          '[&_.shortcut-keys]:flex-wrap [&_.shortcut-keys]:justify-end',
                         )}
                       >
                         {list.map((binding, index) =>
@@ -298,7 +297,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
                               className={cn(
                                 'shortcut-binding [&:hover_.shortcut-remove]:opacity-100 [&:hover_.shortcut-remove]:transform-none',
                                 '[&:focus-within_.shortcut-remove]:opacity-100 [&:focus-within_.shortcut-remove]:transform-none relative',
-                                'inline-flex',
+                                'inline-flex max-w-full',
                               )}
                               key={index}
                             >
@@ -308,7 +307,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
                                   'shortcut-binding-keys inline-flex items-center p-[3px] bg-none bg-transparent border-0 rounded-md',
                                   'transition-[background] duration-120 ease-[ease] hover:bg-hover focus-visible:bg-hover',
                                   'focus-visible:outline-offset-[0] [&_kbd]:transition-[color,border-color] [&_kbd]:duration-120',
-                                  '[&_kbd]:ease-[ease] [&:hover_kbd]:text-foreground [&:hover_kbd]:border-muted',
+                                  '[&_kbd]:ease-[ease] [&_kbd]:text-secondary [&_kbd]:bg-field [&:hover_kbd]:text-foreground [&:hover_kbd]:border-muted',
                                   '[&:focus-visible_kbd]:text-foreground [&:focus-visible_kbd]:border-muted',
                                 )}
                                 aria-label={'Change ' + bindingName(binding) + ' for ' + name}
@@ -433,7 +432,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
                           ))}
                           .
                         </p>
-                        <span className="shortcut-conflict-actions flex gap-1.5 ml-auto">
+                        <span className="shortcut-conflict-actions flex flex-wrap justify-end gap-1.5 ml-auto [&>.button]:whitespace-normal">
                           <Button
                             size="small"
                             variant="ghost"
@@ -468,7 +467,7 @@ export function ShortcutEditor({ autoFocus }: { autoFocus?: boolean }) {
           )
         })}
         {!matches.length && (
-          <p className="shortcut-no-results m-0 py-7 px-0 text-[12px] text-center text-muted">
+          <p className="shortcut-no-results [column-span:all] [overflow-wrap:anywhere] m-0 py-7 px-0 text-[12px] text-center text-muted">
             No shortcuts match “{query.trim()}”.
           </p>
         )}

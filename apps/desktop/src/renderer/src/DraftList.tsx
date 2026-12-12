@@ -1,8 +1,9 @@
 import { cn } from '@inlark/ui'
-import { ArrowUpRight, FileText, Trash2, X } from '@inlark/ui/icons'
+import { FileText, Trash2, X } from '@inlark/ui/icons'
 import { Checkbox, IconButton } from '@inlark/ui'
 import type { Account, Draft, HeldSend, Message } from '@inlark/core'
 import { shortDate } from './mail-date'
+import { AccountMark } from './AccountMark'
 import { useShortcutText } from './shortcuts'
 import { Countdown } from './Toasts'
 
@@ -19,7 +20,7 @@ export const deletable = (item: DraftItem) =>
 const sendingLabel = (send?: HeldSend) =>
   send ? (
     <>
-      Sending in <Countdown to={send.sendAt} className="inline! mt-0!" />
+      Sending in <Countdown to={send.sendAt} className="text-inherit" />
     </>
   ) : (
     'Sending…'
@@ -55,16 +56,25 @@ export function DraftRows({
     >
       {items.map((item) => {
         const subject =
-          item.kind === 'server' ? item.message.subject : item.draft.subject || 'New message'
+          item.kind === 'server'
+            ? item.message.subject || '(No subject)'
+            : item.draft.subject || 'New message'
+        const accountId = item.kind === 'server' ? item.message.accountId : item.draft.accountId
+        const account = accounts.find((a) => a.id === accountId)
+        const subtitle =
+          item.kind === 'server'
+            ? account?.email
+            : item.draft.to.map((a) => a.email).join(', ') || 'No recipients yet'
+        const date = item.kind === 'server' ? item.message.receivedAt : item.draft.updatedAt
         const canDelete = deletable(item)
         return (
           <div
             className={cn(
-              'draft-row flex gap-4 items-center border-b border-solid border-b-border py-0 pr-6.5 pl-8 text-secondary',
-              'hover:bg-hover [&.selected]:bg-selected',
+              'draft-row flex items-center gap-4 border-b border-border px-(--mail-gutter) text-secondary @max-[900px]/mail:gap-3',
+              'hover:bg-hover focus-within:bg-hover [&.selected]:bg-selected',
               '[&:hover_.draft-selector:not(:has([data-disabled]))_.checkbox]:opacity-100',
-              '[&:hover_.draft-selector:not(:has([data-disabled]))>svg]:opacity-0 [&:hover_.draft-actions_.button]:opacity-100',
-              '[&:hover_.draft-actions:has(.button)>svg]:opacity-0',
+              '[&:hover_.draft-selector:not(:has([data-disabled]))>svg]:opacity-0',
+              '[&:hover_.draft-actions]:opacity-100 [&:focus-within_.draft-actions]:opacity-100',
               selected.has(item.key) && 'selected',
             )}
             key={item.key}
@@ -72,7 +82,7 @@ export function DraftRows({
             <span
               className={cn(
                 'draft-selector [&_.checkbox]:absolute [&_.checkbox]:opacity-0 [&:focus-within_.checkbox]:opacity-100',
-                '[&:focus-within>svg]:opacity-0 relative grid place-items-center shrink-0 w-4.25 h-4.25',
+                '[&:focus-within>svg]:opacity-0 relative grid place-items-center shrink-0 w-4 h-6 text-muted',
               )}
             >
               <FileText size={17} />
@@ -84,23 +94,31 @@ export function DraftRows({
               />
             </span>
             <button
-              className={cn(
-                'draft-open [&>div]:flex-1 [&>div]:min-w-0 [&_strong]:block [&_strong]:font-medium [&_strong]:text-[13px]',
-                '[&_strong]:text-foreground [&_span]:block [&_span]:text-[11px] [&_span]:text-muted [&_span]:mt-1',
-                '[&_small]:text-[11px] [&_small]:text-muted [&_time]:text-[11px] [&_time]:text-muted flex flex-1 gap-4',
-                'items-center min-w-0 py-4.75 px-0 bg-none bg-transparent border-0 text-left',
-              )}
+              className="draft-open flex min-w-0 flex-1 items-center gap-4 py-3 text-left focus-visible:-outline-offset-2 @max-[900px]/mail:gap-3"
               onClick={() => onOpen(item)}
             >
-              <div>
-                <strong>{subject}</strong>
-                <span>
-                  {item.kind === 'server'
-                    ? accounts.find((a) => a.id === item.message.accountId)?.email
-                    : item.draft.to.map((a) => a.email).join(', ') || 'No recipients yet'}
+              <span className="min-w-0 flex-1">
+                <strong
+                  className="block truncate text-[13px] font-medium text-foreground"
+                  title={subject}
+                >
+                  {subject}
+                </strong>
+                <span className="mt-0.5 block truncate text-[12px] text-muted" title={subtitle}>
+                  {subtitle}
                 </span>
-              </div>
-              <small>
+              </span>
+              <small
+                className={cn(
+                  'shrink-0 text-[12px] text-muted',
+                  item.kind === 'local' &&
+                    item.draft.status === 'uncertain' &&
+                    'font-medium text-draft',
+                  item.kind === 'local' &&
+                    item.draft.status === 'sending' &&
+                    'font-medium text-primary',
+                )}
+              >
                 {item.kind === 'server'
                   ? 'Server draft'
                   : item.draft.status === 'uncertain'
@@ -109,20 +127,25 @@ export function DraftRows({
                       ? sendingLabel(held.find((h) => h.draftId === item.draft.id))
                       : 'Saved draft'}
               </small>
-              <time>
-                {shortDate(item.kind === 'server' ? item.message.receivedAt : item.draft.updatedAt)}
+              {account && (
+                <AccountMark
+                  account={account}
+                  size={16}
+                  title={account.name + ' · ' + account.email}
+                />
+              )}
+              <time
+                className="min-w-15 shrink-0 text-right text-[12px] tabular-nums text-muted"
+                dateTime={date}
+                title={new Date(date).toLocaleString()}
+              >
+                {shortDate(date)}
               </time>
             </button>
-            <span
-              className={cn(
-                'draft-actions [&_.button]:absolute [&_.button]:inset-0 [&_.button]:opacity-0',
-                '[&:focus-within_.button]:opacity-100 [&:focus-within>svg]:opacity-0 relative grid place-items-center shrink-0',
-                'w-7 h-7',
-              )}
-            >
-              <ArrowUpRight size={14} aria-hidden="true" />
+            <span className="draft-actions size-7.25 shrink-0 opacity-0 transition-opacity duration-100">
               {canDelete && (
                 <IconButton
+                  className="[&:hover:not(:disabled)]:bg-danger/10 [&:hover:not(:disabled)]:text-danger"
                   label="Delete draft"
                   shortcut={keys('trash')}
                   onClick={() => onDelete([item.key])}

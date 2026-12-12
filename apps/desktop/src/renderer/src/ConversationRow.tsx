@@ -53,9 +53,9 @@ function RowAuth({
               // rows cap it so a long code cannot crowd out the sender.
               'row-auth inline-flex items-center gap-1.5 h-6 max-w-60 min-w-0 px-2 rounded-md shrink',
               '@max-[680px]/mail:max-w-36 @max-[440px]/mail:max-w-26',
-              'border border-solid border-border bg-transparent text-secondary text-[12px] leading-none',
+              'border border-border-strong bg-field text-foreground text-[12px] leading-none',
               'transition-[background-color,border-color,color] duration-120 ease-[ease]',
-              'hover:bg-strong/8 hover:border-border-strong hover:text-strong',
+              'hover:bg-strong/8 hover:border-foreground/25 hover:text-strong',
               '[&_svg]:shrink-0 [&_svg]:text-muted',
               'hover:[&_svg]:text-secondary [.unread_&]:text-strong',
               copied && '[&_svg]:text-success! border-border-strong',
@@ -116,6 +116,7 @@ export function ConversationRow({
   selected,
   focused,
   busy,
+  showAccount,
   remoteImages,
   onOpen,
   onFocus,
@@ -131,6 +132,7 @@ export function ConversationRow({
   selected: boolean
   focused: boolean
   busy: boolean
+  showAccount: boolean
   remoteImages: boolean
   onOpen: () => void
   onFocus: () => void
@@ -153,14 +155,14 @@ export function ConversationRow({
   return (
     <div
       className={cn(
-        'mail-row flex items-center h-[var(--row-height)] py-0 pr-5 pl-7 gap-4 cursor-pointer border-b border-solid',
-        'border-b-border text-[13px] relative hover:bg-hover',
+        'mail-row relative flex h-(--row-height) cursor-pointer items-center gap-4 pr-5 pl-(--mail-gutter)',
+        'border-b border-strong/4 text-[13.5px] hover:bg-hover light:border-strong/6',
         '[&:hover_.row-selector_.checkbox]:opacity-100 [&.selected_.row-selector_.checkbox]:opacity-100',
         '[&:hover_.unread-dot]:opacity-0 [&.selected_.unread-dot]:opacity-0 [&:hover_.row-star]:opacity-100',
         '[&:focus-within_.row-star]:opacity-100 [&:hover_.row-quick-actions]:opacity-100',
         '[&:hover_.row-quick-actions]:pointer-events-auto [&:focus-within_.row-quick-actions]:opacity-100',
-        '[&:focus-within_.row-quick-actions]:pointer-events-auto @max-[900px]/mail:gap-3 @max-[900px]/mail:pl-5.5',
-        '@max-[900px]/mail:pr-3.5 @max-[680px]/mail:py-0 @max-[680px]/mail:pr-4 @max-[680px]/mail:pl-5',
+        '[&:focus-within_.row-quick-actions]:pointer-events-auto @max-[900px]/mail:gap-3',
+        '@max-[900px]/mail:pr-3.5',
         '@max-[680px]/mail:gap-3 @max-[680px]/mail:[.density-comfortable_&]:grid',
         '@max-[680px]/mail:[.density-comfortable_&]:grid-cols-[16px_minmax(0,_1fr)_auto]',
         '@max-[680px]/mail:[.density-comfortable_&]:grid-rows-[22px_20px]',
@@ -195,21 +197,18 @@ export function ConversationRow({
         />
         <span
           className={cn(
-            'unread-dot w-1.25 h-1.25 rounded-full bg-primary opacity-0 pointer-events-none [&.visible]:opacity-100',
+            'unread-dot size-1.5 rounded-full bg-primary opacity-0 pointer-events-none [&.visible]:opacity-100',
             c.unread && 'visible',
           )}
         />
       </div>
       <div
         className={cn(
-          'row-sender flex items-center gap-2.5 w-[min(var(--sender-width,_180px),_38%)] shrink-0 text-secondary',
+          'row-sender flex shrink-0 items-center gap-2.5 text-secondary w-[min(max(var(--sender-width,180px),min(14cqw,180px)),38%)]',
           '[&>span:not(.avatar)]:overflow-hidden [&>span:not(.avatar)]:text-ellipsis',
-          '[&>span:not(.avatar)]:whitespace-nowrap [&_small]:text-muted [&_small]:text-[10px] [&_small]:py-0',
-          '[&_small]:px-1 [&_small]:bg-surface [&_small]:rounded-xs [&_.avatar]:rounded-[7px]',
-          '[&_.avatar]:[font-size:10px]!',
-          '[&_.avatar]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,_var(--avatar-color)_9%,_transparent)]',
-          '[.unread_&]:text-strong [.unread_&]:font-[550] [.density-compact_&_.avatar]:[width:24px]!',
-          '[.density-compact_&_.avatar]:[height:24px]! @max-[900px]/mail:[&_.avatar]:hidden',
+          '[&>span:not(.avatar)]:whitespace-nowrap [&_.avatar]:rounded-[7px]',
+          '[.unread_&]:text-strong [.unread_&]:font-[570] [.density-compact_&_.avatar]:size-6!',
+          '@max-[760px]/mail:[&_.avatar]:hidden',
           '@max-[680px]/mail:[.density-comfortable_&]:col-start-2 @max-[680px]/mail:[.density-comfortable_&]:row-start-1',
           '@max-[680px]/mail:[.density-comfortable_&]:w-auto @max-[680px]/mail:[.density-comfortable_&]:min-w-0',
           '@max-[440px]/mail:[.density-compact_&]:text-[11px]',
@@ -224,9 +223,13 @@ export function ConversationRow({
           remoteImages={remoteImages}
         />
         <span title={c.from.map((sender) => sender.email).join(', ')}>{senderLabel(c)}</span>
-        {count > 1 && <small>{count}</small>}
+        {count > 1 && (
+          <small className="shrink-0 rounded-xs bg-strong/6 px-1 text-[10px] font-medium tabular-nums text-secondary">
+            {count}
+          </small>
+        )}
         {drafts > 0 && (
-          <span className="row-draft shrink-0 text-draft text-[11px] font-semibold">Draft</span>
+          <span className="row-draft shrink-0 text-draft text-[11px] font-medium">Draft</span>
         )}
       </div>
       <div
@@ -240,9 +243,10 @@ export function ConversationRow({
         role="gridcell"
       >
         <span
+          title={subject}
           className={cn(
-            'row-subject overflow-hidden text-ellipsis text-secondary leading-[20px] [.unread_&]:text-strong',
-            '[.unread_&]:font-[550] [.density-compact_&]:max-w-[75%] [.density-compact_&]:shrink-0',
+            'row-subject truncate text-foreground leading-[20px] [.unread_&]:text-strong',
+            '[.unread_&]:font-[570] [.density-compact_&]:max-w-[75%] [.density-compact_&]:shrink-0',
             '@max-[900px]/mail:[.density-compact_&]:max-w-full @max-[680px]/mail:[.density-comfortable_&]:shrink-0',
             '@max-[680px]/mail:[.density-comfortable_&]:max-w-[75%] @max-[680px]/mail:[.density-comfortable_&]:text-[12px]',
             '@max-[440px]/mail:[.density-comfortable_&]:max-w-full @max-[440px]/mail:[.density-compact_&]:text-[12px]',
@@ -250,11 +254,11 @@ export function ConversationRow({
         >
           {subject}
         </span>
-        <span className="row-preview overflow-hidden text-ellipsis text-muted text-[12px] leading-[18px] @max-[900px]/mail:[.density-compact_&]:hidden @max-[440px]/mail:[.density-comfortable_&]:hidden">
+        <span className="row-preview truncate text-muted text-[12.5px] leading-[18px] @max-[900px]/mail:[.density-compact_&]:hidden @max-[440px]/mail:[.density-comfortable_&]:hidden">
           {c.preview ||
             // Encrypted mail has no readable preview; say why the line is empty.
             (c.messages.some((m) => m.security?.encrypted) && (
-              <span className="row-encrypted inline-flex items-center gap-1 text-faint">
+              <span className="row-encrypted inline-flex items-center gap-1.5 text-muted">
                 <Lock size={11} />
                 Encrypted message
               </span>
@@ -263,10 +267,10 @@ export function ConversationRow({
       </div>
       <div
         className={cn(
-          'row-meta flex items-center gap-2.25 text-muted shrink-0 relative [&_time]:w-14.5 [&_time]:text-right',
-          '[&_time]:text-[11px] [&_time]:tabular-nums @max-[680px]/mail:[.density-comfortable_&]:col-start-3',
+          'row-meta relative flex shrink-0 items-center gap-2.5 text-muted [&_time]:min-w-15 [&_time]:text-right',
+          '[&_time]:text-[11.5px] [&_time]:tabular-nums [.unread_&_time]:text-secondary @max-[680px]/mail:[.density-comfortable_&]:col-start-3',
           '@max-[680px]/mail:[.density-comfortable_&]:row-start-1 @max-[680px]/mail:[.density-comfortable_&]:gap-1.75',
-          '@max-[680px]/mail:[&_time]:text-[10px] @max-[680px]/mail:[&_time]:w-13.5 @max-[680px]/mail:gap-1.5',
+          '@max-[680px]/mail:[&_time]:text-[11px] @max-[680px]/mail:[&_time]:min-w-14 @max-[680px]/mail:gap-1.5',
           '@max-[440px]/mail:[.density-compact_&_time]:hidden',
           // With a code or link, this end may shrink (the button truncates) instead of overflowing.
           auth && 'min-w-0 shrink',
@@ -283,22 +287,21 @@ export function ConversationRow({
         )}
         <div
           className={cn(
-            'row-meta-end flex items-center justify-end gap-[inherit]',
+            'row-meta-end flex shrink-0 items-center justify-end gap-[inherit]',
             // Beside a code or link, this end of the row is at least as wide as the quick actions
             // that cover it on hover (right-7.5, three w-7.25 buttons, gaps, padding, border), so
             // they never cover the button at any width.
-            auth &&
-              'min-w-[calc(--spacing(7.5)+--spacing(7.25)*3+10px)] @max-[440px]/mail:[.density-compact_&]:min-w-0',
+            'min-w-[calc(--spacing(7.5)+--spacing(7.25)*3+10px)] @max-[440px]/mail:[.density-compact_&]:min-w-0',
           )}
         >
           {/* Other rows keep the slot so their previews end evenly; beside a code or link it
               would only leave a gap. */}
           {(c.hasAttachment || !auth) && (
-            <span className="row-attachment w-3.25">
-              {c.hasAttachment && <Paperclip size={13} aria-label="Has attachments" />}
+            <span className="row-attachment w-3.5">
+              {c.hasAttachment && <Paperclip size={14} aria-label="Has attachments" />}
             </span>
           )}
-          {a && <AccountMark account={a} size={22} title={a.name} />}
+          {a && showAccount && <AccountMark account={a} size={16} title={a.name} />}
           <time dateTime={c.receivedAt} title={new Date(c.receivedAt).toLocaleString()}>
             {shortDate(c.receivedAt)}
           </time>
@@ -324,7 +327,7 @@ export function ConversationRow({
           </button>
         </div>
         <div
-          className="row-quick-actions absolute right-7.5 flex gap-[2px] p-[2px] border border-solid border-border-strong rounded-md bg-raised shadow-[0_2px_6px_#0002] opacity-0 pointer-events-none"
+          className="row-quick-actions absolute right-7.5 flex gap-0.5 rounded-lg border border-border-strong bg-raised p-0.5 shadow-[0_2px_6px_#0002] opacity-0 pointer-events-none"
           onClick={(event) => event.stopPropagation()}
         >
           <IconButton
@@ -349,6 +352,7 @@ export function ConversationRow({
           {onTrash && (
             <HintIconButton
               label="Move to trash"
+              className="[&:hover:not(:disabled)]:bg-danger/10 [&:hover:not(:disabled)]:text-danger"
               shortcut={keys('trash')}
               disabled={busy}
               hint={moveLimit}

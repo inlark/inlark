@@ -12,6 +12,13 @@ export interface ChipSecurity {
   label: string
 }
 
+/** From, recipients and subject share one label column and the same focus treatment. */
+export const composeField = cn(
+  'compose-field flex min-h-11 items-center gap-3 border-b border-border transition-colors',
+  '[&>label]:w-12 [&>label]:shrink-0 [&>label]:text-muted focus-within:[&>label]:text-primary',
+  'focus-within:border-primary [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0 [&_input:focus-visible]:outline-none',
+)
+
 /**
  * Recipients as removable chips with keyboard autocomplete. Text that has been typed but not yet
  * committed is still reported, so autosave and sending never lose an address.
@@ -80,42 +87,22 @@ export function RecipientField({
   const highlighted = Math.min(active, matches.length - 1)
   return (
     <div
-      className={cn(
-        'compose-field flex items-center min-h-10.5 border-b border-solid border-b-border gap-2.75 [&>label]:w-10.75',
-        '[&>label]:shrink-0 [&>label]:text-[11px] [&>label]:text-muted [&>span]:w-10.75 [&>span]:shrink-0',
-        '[&>span]:text-[11px] [&>span]:text-muted [&_input]:flex-1 [&_input]:border-0 [&_input]:py-1.75 [&_input]:px-0',
-        '[&_input]:bg-none [&_input]:bg-transparent [&_input]:text-[12px] [&_input]:min-w-0 [&>.select-trigger]:flex-1',
-        '[&>.select-trigger]:h-8 [&>.select-trigger]:py-0 [&>.select-trigger]:pr-1 [&>.select-trigger]:pl-0',
-        '[&>.select-trigger]:border-0 [&>.select-trigger]:bg-none [&>.select-trigger]:bg-transparent',
-        '[&>.select-trigger]:text-foreground [&>.select-trigger]:text-[12px] [&>.select-trigger]:whitespace-normal',
-        '[&>.select-trigger:hover:not([data-disabled])]:bg-none',
-        '[&>.select-trigger:hover:not([data-disabled])]:bg-transparent [&>button]:text-[11px] [&>button]:bg-none',
-        '[&>button]:bg-transparent [&>button]:border-0 [&>button]:text-muted [&>button]:whitespace-nowrap',
-        '[&_.subject-input]:font-medium [&_input:focus-visible]:outline-none',
-        '[&>.select-trigger:focus-visible]:outline-none focus-within:border-b-primary-solid',
-        '[&>.compose-cc-toggle]:self-start [&>.compose-cc-toggle]:mt-2.25 [&>.compose-cc-toggle]:py-0',
-        '[&>.compose-cc-toggle]:px-[2px] [&>.compose-cc-toggle:hover]:text-foreground recipient-field relative',
-        'cursor-text py-1 px-0',
-      )}
+      className={cn(composeField, 'recipient-field relative cursor-text py-1.5')}
       onClick={() => input.current?.focus()}
     >
       <label htmlFor={id}>{label}</label>
-      <div className="recipient-chips [&_input]:flex-1 [&_input]:min-w-30 [&_input]:py-1.25 [&_input]:px-0 flex-1 min-w-0 flex flex-wrap items-center gap-1">
+      <div className="recipient-chips flex min-w-0 flex-1 flex-wrap items-center gap-1.25">
         {chips.map((chip, i) => {
           const secure = valid(chip.email) ? security?.(chip) : undefined
           return (
             <span
               key={chip.email + i}
               className={cn(
-                'recipient-chip inline-flex items-center gap-[3px] h-6 max-w-65 py-0 pr-1 pl-2 overflow-hidden text-[12px]',
-                'whitespace-nowrap text-ellipsis text-foreground bg-hover border border-solid border-border-strong rounded-2xl',
-                'cursor-default [&.invalid]:text-danger [&.invalid]:border-danger/45 [&.invalid]:bg-danger/8 [&_button]:grid',
-                '[&_button]:place-items-center [&_button]:w-4 [&_button]:h-4 [&_button]:p-0 [&_button]:border-0',
-                '[&_button]:rounded-full [&_button]:bg-none [&_button]:bg-transparent [&_button]:text-muted',
-                '[&_button:hover]:text-strong [&_button:hover]:bg-border-strong',
-                valid(chip.email) ? '' : ' invalid',
-                secure && !secure.ready && 'invalid',
-                secure && '[&>svg]:shrink-0 pl-1.75',
+                'recipient-chip inline-flex h-6.5 max-w-[min(100%,320px)] items-center gap-1 rounded-lg border border-border-strong',
+                'bg-field pl-2 pr-1 text-[12px] text-foreground cursor-default light:bg-hover [&>svg]:shrink-0',
+                (!valid(chip.email) || (secure && !secure.ready)) &&
+                  'invalid border-danger/45 bg-danger/8 text-danger light:bg-danger/8',
+                disabled && 'pr-2',
               )}
               title={
                 valid(chip.email)
@@ -137,11 +124,12 @@ export function RecipientField({
                 ) : (
                   <LockOpen size={11} aria-label={secure.label} />
                 ))}
-              {chip.name || chip.email}
+              <span className="truncate">{chip.name || chip.email}</span>
               {!disabled && (
                 <button
                   type="button"
                   tabIndex={-1}
+                  className="grid size-4.5 shrink-0 place-items-center rounded text-muted hover:bg-border-strong hover:text-strong"
                   aria-label={'Remove ' + (chip.name || chip.email)}
                   onClick={(event) => {
                     event.stopPropagation()
@@ -151,13 +139,14 @@ export function RecipientField({
                     )
                   }}
                 >
-                  <X size={11} />
+                  <X size={12} />
                 </button>
               )}
             </span>
           )
         })}
         <input
+          className="min-w-30 flex-1 py-1.25 text-[13px]"
           ref={input}
           id={id}
           disabled={disabled}
@@ -221,11 +210,11 @@ export function RecipientField({
           className={cn(
             'recipient-suggestions [&_button]:flex [&_button]:items-center [&_button]:gap-2.5 [&_button]:w-full',
             '[&_button]:py-1.5 [&_button]:px-2 [&_button]:text-left [&_button]:border-0 [&_button]:rounded-sm',
-            '[&_button]:bg-none [&_button]:bg-transparent [&_button.active]:bg-hover [&_span:not(.avatar)]:min-w-0',
+            '[&_button]:bg-none [&_button]:bg-transparent [&_button.active]:bg-selected [&_span:not(.avatar)]:min-w-0',
             '[&_strong]:block [&_strong]:overflow-hidden [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap',
             '[&_small]:block [&_small]:overflow-hidden [&_small]:text-ellipsis [&_small]:whitespace-nowrap',
-            '[&_strong]:text-[12px] [&_strong]:font-medium [&_small]:text-[11px] [&_small]:text-muted absolute z-5',
-            'top-[calc(100%+4px)] left-10.75 w-[min(360px,_calc(100%_-_43px))] p-1 bg-raised border border-solid',
+            '[&_strong]:text-[13px] [&_strong]:font-medium [&_small]:text-[12px] [&_small]:text-muted absolute z-5',
+            'top-[calc(100%+4px)] left-13 w-[min(360px,_calc(100%_-_52px))] p-1 bg-raised border border-solid',
             'border-border-strong rounded-lg shadow-popup',
           )}
           role="listbox"
@@ -247,7 +236,7 @@ export function RecipientField({
                 input.current?.focus()
               }}
             >
-              <Avatar name={match.name || match.email} size={24} />
+              <Avatar name={match.name || match.email} size={28} />
               <span>
                 <strong>{match.name || match.email}</strong>
                 {match.name && <small>{match.email}</small>}
