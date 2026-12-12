@@ -33,7 +33,7 @@ import {
   replaceContent,
   encryptedMime,
   signedMime,
-  multipart,
+  signedParts,
   decodedBody,
   type PrivateRecord,
   type CryptoMethods,
@@ -758,6 +758,7 @@ export class EncryptionService {
         signatures = result.signatures
       } else content = raw
       if (
+        kind === 'encrypted' &&
         !/^Content-[A-Za-z-]+:|^Autocrypt-Gossip:|^X-Inlark-Draft-Bcc:/im.test(
           Buffer.from(content).toString('utf8').slice(0, 4096),
         )
@@ -781,17 +782,40 @@ export class EncryptionService {
       }
       const part = splitEntity(content)
       if (/^multipart\/signed\b/i.test(header(part, 'content-type'))) {
-        if (!/\bprotocol\s*=\s*"?application\/pgp-signature/i.test(header(part, 'content-type')))
-          throw new Error('Invalid signature envelope.')
-        const parts = multipart(content)
-        if (parts.length !== 2) throw new Error('Invalid signed message.')
+        const signed = signedParts(part)
+        if (signed.format === 'smime') {
+          // Only a cleartext outer envelope can use the provider's ordinary attachment handles.
+          if (kind !== 'signed' || message.security?.encrypted)
+            throw new Error('Unsupported nested protection.')
+          const parsed = await parseMime(signed.content)
+          // A text part inside a mixed/alternative body may itself be transfer-encoded.
+          if (
+            [parsed.text, parsed.html].some((body) =>
+              /-----BEGIN PGP (?:SIGNED )?MESSAGE-----/.test(body),
+            )
+          )
+            throw new Error('Unsupported nested protection.')
+          return {
+            ...safe,
+            html: parsed.html,
+            text: parsed.text,
+            attachments: message.attachments || [],
+            security: {
+              encrypted: false,
+              state: 'signed',
+              signature: 'unknown',
+              signatureProtocol: 'smime',
+              confirmed: false,
+            },
+          }
+        }
         signatures = await this.worker.call(
           'verify',
-          parts[0],
-          decodedBody(parts[1]).toString('utf8'),
+          signed.content,
+          signed.signature.toString('utf8'),
           publicKeys,
         )
-        content = parts[0]
+        content = signed.content
       }
       const parsed = await parseMime(content)
       if (epoch !== this.epoch || this.locking)

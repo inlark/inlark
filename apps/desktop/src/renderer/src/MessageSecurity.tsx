@@ -81,6 +81,8 @@ export function SecuritySummary({ message }: { message: Message }) {
   const sender = message.from[0]
   const senderName = sender?.name || sender?.email || 'the sender'
   const signed = security.signature === 'valid'
+  const smime = security.signatureProtocol === 'smime'
+  const unchecked = smime ? 'S/MIME signature unverified' : 'Signature not checked'
   const verify = async () => {
     if (!sender || !security.fingerprint) return
     setBusy(true)
@@ -135,7 +137,7 @@ export function SecuritySummary({ message }: { message: Message }) {
           </Pill>
         ) : security.signature === 'unknown' ? (
           <Pill tone="neutral" icon={Signature}>
-            Signature not checked
+            {unchecked}
           </Pill>
         ) : (
           <Pill tone="neutral">Not signed</Pill>
@@ -173,8 +175,10 @@ export function SecuritySummary({ message }: { message: Message }) {
               The signature doesn’t match the content or the sender’s key.
             </Detail>
           ) : security.signature === 'unknown' ? (
-            <Detail icon={Signature} tone="neutral" title="Signature not checked">
-              The sender’s key isn’t available here, so the signature couldn’t be checked.
+            <Detail icon={Signature} tone="neutral" title={unchecked}>
+              {smime
+                ? 'inlark can’t verify S/MIME signatures. It can’t confirm who sent this message or whether it changed after signing.'
+                : 'The sender’s key isn’t available here, so the signature couldn’t be checked.'}
             </Detail>
           ) : (
             <Detail icon={Signature} tone="neutral" title="Not signed">

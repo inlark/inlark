@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { previewText } from '../packages/imap/src/convert'
+import { attachmentsOf, hasAttachment, previewText } from '../packages/imap/src/convert'
+
+it('keeps an attached document signature and its IMAP section, excluding only the envelope signature', () => {
+  const type = 'application/x-pkcs7-signature'
+  const text = { part: '1.1', type: 'text/plain' }
+  const signature = { part: '2', type, parameters: { name: 'smime.p7s' } }
+  const bodyStructure = {
+    type: 'multipart/signed',
+    childNodes: [
+      {
+        type: 'multipart/mixed',
+        childNodes: [
+          text,
+          { part: '1.2', type: 'application/pdf', parameters: { name: 'report.pdf' } },
+          { part: '1.3', type, parameters: { name: 'report.p7s' } },
+        ],
+      },
+      signature,
+    ],
+  }
+  expect(attachmentsOf({ id: 'm', bodyStructure })).toMatchObject([
+    { blobId: 'm/1.2', name: 'report.pdf' },
+    { blobId: 'm/1.3', name: 'report.p7s' },
+  ])
+  expect(hasAttachment({ ...bodyStructure, childNodes: [text, signature] })).toBe(false)
+})
 
 describe('IMAP previews', () => {
   it('excludes armored encrypted content from previews and the metadata index', () => {

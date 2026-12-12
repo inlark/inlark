@@ -114,6 +114,7 @@ export interface MailSecurity {
   encrypted: boolean
   state: 'decrypted' | 'locked' | 'missingKey' | 'integrityFailure' | 'signed'
   signature: 'valid' | 'invalid' | 'unknown' | 'unsigned'
+  signatureProtocol?: 'openpgp' | 'smime'
   fingerprint?: string
   confirmed: boolean
   detail?: string

@@ -26,7 +26,7 @@ import {
   type RequestPriority,
   type SubmissionOutcome,
 } from '@inlark/core'
-import { decodeText } from '@inlark/mime'
+import { decodeText, smimeSignaturePart } from '@inlark/mime'
 
 export { draftFingerprint, parseUnsubscribe }
 
@@ -324,7 +324,9 @@ function asMessage(account: Account, raw: Json, bodies: boolean): Message {
     result.html = bodyValue(raw, 'text/html')
     result.text = bodyValue(raw, 'text/plain')
     const attachments = new Map<string, Attachment>()
+    const signature = smimeSignaturePart<Json>(raw.bodyStructure?.type, raw.bodyStructure?.subParts)
     const visit = (part: Json) => {
+      if (part === signature || (signature?.partId && part.partId === signature.partId)) return
       if (part.blobId && (part.disposition === 'attachment' || part.cid || part.name))
         attachments.set(part.blobId, {
           blobId: part.blobId,

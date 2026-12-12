@@ -33,11 +33,13 @@ export function header(entity: MimeEntity, name: string) {
   return values[0] || ''
 }
 export function securityKind(source: Uint8Array): 'encrypted' | 'signed' | undefined {
-  const entity = splitEntity(source),
-    type = header(entity, 'content-type')
+  return entityKind(splitEntity(source))
+}
+function entityKind(entity: MimeEntity) {
+  const type = header(entity, 'content-type')
   if (/^multipart\/encrypted\b/i.test(type)) return 'encrypted'
   if (/^multipart\/signed\b/i.test(type)) return 'signed'
-  const body = /^text\/|^$/i.test(type) ? decodedBody(source) : entity.body
+  const body = /^text\/|^$/i.test(type) ? decode(entity) : entity.body
   if (body.includes(Buffer.from('-----BEGIN PGP MESSAGE-----'))) return 'encrypted'
   if (body.includes(Buffer.from('-----BEGIN PGP SIGNED MESSAGE-----'))) return 'signed'
 }
@@ -45,7 +47,9 @@ export function multipart(source: Uint8Array): Buffer[] {
   const entity = splitEntity(source),
     type = header(entity, 'content-type')
   const boundary = type.match(/\bboundary\s*=\s*(?:"([^"\r\n]+)"|([^;\s]+))/i)
-  const name = boundary?.[1] || boundary?.[2]
+  return splitMultipart(entity, boundary?.[1] || boundary?.[2])
+}
+function splitMultipart(entity: MimeEntity, name?: string): Buffer[] {
   if (!name || name.length > 70) throw new Error('Invalid MIME boundary.')
   const body = entity.body.toString('latin1'),
     marker = '--' + name,
@@ -64,9 +68,59 @@ export function multipart(source: Uint8Array): Buffer[] {
   }
   return parts
 }
+/** Read whole parameters, so a quoted filename or a second protocol can't select a verifier. */
+function signedParameters(type: string) {
+  const start = /^multipart\/signed[ \t]*/i.exec(type)
+  if (!start) throw new Error('Invalid signed message.')
+  const params = new Map<string, string>()
+  const parameter = /;[ \t]*([\w.-]+)[ \t]*=[ \t]*(?:"((?:[^"\\\r\n]|\\.)*)"|([^;"\s]+))[ \t]*/y
+  parameter.lastIndex = start[0].length
+  while (parameter.lastIndex < type.length) {
+    const match = parameter.exec(type)
+    if (!match) throw new Error('Invalid signature parameter.')
+    const name = match[1].toLowerCase()
+    if (params.has(name)) throw new Error('Ambiguous signature parameters.')
+    params.set(name, match[2]?.replace(/\\(.)/g, '$1') ?? match[3])
+  }
+  return params
+}
+
+/** Identify a detached signature by both its declared protocol and its MIME part, never by name. */
+export function signedParts(entity: MimeEntity) {
+  const params = signedParameters(header(entity, 'content-type'))
+  if (!/^(?:7bit|8bit|binary)?$/i.test(header(entity, 'content-transfer-encoding')))
+    throw new Error('Invalid multipart transfer encoding.')
+  const protocol = params.get('protocol')?.toLowerCase()
+  if (
+    protocol !== 'application/pgp-signature' &&
+    protocol !== 'application/pkcs7-signature' &&
+    protocol !== 'application/x-pkcs7-signature'
+  )
+    throw new Error('Unsupported signature protocol.')
+  const parts = splitMultipart(entity, params.get('boundary'))
+  if (parts.length !== 2) throw new Error('Invalid signed message.')
+  const [content, signature] = parts
+  const part = splitEntity(signature)
+  const signatureType = header(part, 'content-type').split(';')[0].trim().toLowerCase()
+  if (signatureType !== protocol) throw new Error('Mismatched signature type.')
+  const bytes = decode(part)
+  if (!bytes.length) throw new Error('Missing signature.')
+  if (protocol === 'application/pgp-signature')
+    return { format: 'openpgp' as const, content, signature: bytes }
+
+  const inner = splitEntity(content)
+  if (
+    entityKind(inner) ||
+    /^application\/(?:pgp-|(?:x-)?pkcs7-)/i.test(header(inner, 'content-type'))
+  )
+    throw new Error('Unsupported nested protection.')
+  return { format: 'smime' as const, content }
+}
 export function decodedBody(source: Uint8Array): Buffer {
-  const entity = splitEntity(source),
-    encoding = header(entity, 'content-transfer-encoding').toLowerCase()
+  return decode(splitEntity(source))
+}
+function decode(entity: MimeEntity): Buffer {
+  const encoding = header(entity, 'content-transfer-encoding').toLowerCase()
   if (encoding === 'base64')
     return Buffer.from(entity.body.toString('ascii').replace(/\s/g, ''), 'base64')
   if (encoding === 'quoted-printable')
