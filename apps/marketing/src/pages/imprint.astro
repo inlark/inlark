@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro'
 import Article from '../components/Article.astro'
+import { links } from '../data/links'
 
 const details = [
   { label: 'Phone', value: '+43 670 6081524', href: 'tel:+436706081524' },
@@ -54,7 +55,9 @@ const sections = [
     <section aria-labelledby="operator">
       <h2 id="operator">Operator</h2>
       <address class="not-italic">
-        <span class="font-semibold text-ink">Paul Köck</span>
+        <a href={links.portfolioAbout} class="link">
+          Paul Köck
+        </a>
         <br />
         Wolf-Huber-Straße 31
         <br />
