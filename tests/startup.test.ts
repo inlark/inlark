@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   StartupManager,
   desktopExec,
+  mailtoArgument,
   startInTray,
   type StartupOptions,
 } from '../apps/desktop/src/main/startup'
@@ -207,6 +208,11 @@ describe('startup registration', () => {
 })
 
 describe('launch behavior', () => {
+  it('recognizes mixed-case mail links without changing the address or subject', () => {
+    const url = 'MailTo:Paul+Mail@example.com?subject=Hello'
+    expect(mailtoArgument(['inlark', '--autostart', url])).toBe(url)
+    expect(mailtoArgument(['inlark', 'https://example.com/mailto:hi'])).toBeUndefined()
+  })
   const automatic = { automatic: true, startMinimized: true, trayAvailable: true, hasMailto: false }
   it('hides only automatic launches with a usable tray', () => {
     expect(startInTray(automatic)).toBe(true)

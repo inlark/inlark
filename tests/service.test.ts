@@ -140,6 +140,43 @@ describe('durable mail operations', () => {
     expect(update.message).toEqual({ mailboxes: { inbox: false, archive: true } })
     expect(result.undoId).toBeTruthy()
   })
+  it('counts completed moves without offering Undo for unverified destinations or empty updates', async () => {
+    for (const updated of [['message'], []]) {
+      vi.mocked(JmapProvider.prototype.update).mockImplementationOnce(async () => ({
+        updated,
+        undoable: [],
+        failures: [],
+      }))
+      const result = await service.mutate({
+        targets: [{ accountId: account.id, threadId: 'thread' }],
+        action: 'archive',
+      })
+      expect(result).toEqual({ changed: updated.length, failures: [] })
+    }
+  })
+  it('offers Undo only for the verified subset of a batch of moved messages', async () => {
+    vi.mocked(JmapProvider.prototype.conversationMetadata).mockResolvedValueOnce([
+      mail,
+      { ...mail, id: 'unverified' },
+    ])
+    const update = vi.mocked(JmapProvider.prototype.update).mockImplementationOnce(async () => ({
+      updated: ['message', 'unverified'],
+      undoable: ['message'],
+      failures: [],
+    }))
+    const result = await service.mutate({
+      targets: [{ accountId: account.id, threadId: 'thread' }],
+      action: 'archive',
+    })
+    expect(result).toMatchObject({ changed: 2, undoable: 1, failures: [] })
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValueOnce([
+      { ...mail, mailboxIds: { archive: true, custom: true } },
+    ])
+    const undone = await service.undo(result.undoId!)
+    expect(undone).toEqual({ changed: 1, failures: [] })
+    expect(vi.mocked(JmapProvider.prototype.messages).mock.calls.at(-1)?.[1]).toEqual(['message'])
+    expect(Object.keys(update.mock.calls.at(-1)![1])).toEqual(['message'])
+  })
   it('serializes overlapping changes to one account so neither sees stale state', async () => {
     let state = 's0'
     vi.spyOn(JmapProvider.prototype, 'getStateToken').mockImplementation(() => state)
@@ -168,6 +205,27 @@ describe('durable mail operations', () => {
     service = new MailService(new JsonStore(directory), () => {})
     await service.init()
     expect((await service.drafts())[0].text).toBe('Hello')
+  })
+  it('rejects a stale redacted draft even after unlocking the original', async () => {
+    await service.encryption.vault.create('test-vault-password')
+    await service.saveDraft({ ...draft, encryption: 'encrypt', serverId: 'original' })
+    await service.lockEncryption()
+    const [redacted] = await service.drafts()
+    expect(redacted).toMatchObject({ text: '', locked: true })
+    service.dispose()
+    service = new MailService(store, () => {}, {
+      crypto: () => ({ call: vi.fn(), close: vi.fn() }),
+    })
+    await service.init()
+    expect(await service.resumeDraft(account.id, 'original')).toMatchObject({ locked: true })
+    // Key setup can unlock the vault before MailService has loaded the protected drafts.
+    await service.encryption.vault.unlock('test-vault-password')
+    await expect(service.saveDraft({ ...redacted, locked: undefined })).rejects.toThrow('Unlock')
+    await service.unlockEncryption('test-vault-password')
+    await expect(service.saveDraft(redacted)).rejects.toThrow('reopen')
+    expect((await service.drafts())[0].text).toBe('Hello')
+    expect((await service.drafts())[0].locked).toBeFalsy()
+    expect(service.encryption.vault.json<Draft>('draft:' + draft.id)?.text).toBe('Hello')
   })
   it('reconnects after restart with an explicitly remembered local password', async () => {
     await service.connect({
@@ -213,6 +271,31 @@ describe('durable mail operations', () => {
     await vi.waitFor(() => expect(service.accounts[0].status).toBe('connected'))
     expect(service.accounts[0]).toMatchObject(appearance)
   })
+  it('does not restore a removed account when a pending reconnect finishes', async () => {
+    let finish!: (accounts: Account[]) => void
+    vi.mocked(JmapProvider.prototype.connect).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    const reconnect = service.reconnect(account.connectionId)
+    await service.disconnect(account.connectionId)
+    finish([account])
+    await expect(reconnect).rejects.toThrow('removed')
+    expect(service.accounts).toEqual([])
+    expect(await store.read('connections', [], { version: 2 })).toEqual([])
+  })
+  it('disposes a pending reconnect that finishes after shutdown', async () => {
+    let finish!: (accounts: Account[]) => void
+    vi.mocked(JmapProvider.prototype.connect).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    const dispose = vi.spyOn(JmapProvider.prototype, 'dispose')
+    const reconnect = service.reconnect(account.connectionId)
+    service.dispose()
+    finish([account])
+    await expect(reconnect).rejects.toThrow('closing')
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(JmapProvider.prototype.subscribe).toHaveBeenCalledTimes(1)
+  })
   it('refuses a picture whose contents do not match its type', async () => {
     const html = 'data:image/png;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64')
     await expect(service.updateAccount(account.id, { image: html })).rejects.toThrow(
@@ -256,6 +339,29 @@ describe('durable mail operations', () => {
     await service.saveDraft({ ...draft, text: 'Newer UI autosave' })
     expect((await service.drafts())[0].status).toBe('uncertain')
   })
+  it('submits only once when two send requests overlap the initial draft save', async () => {
+    const submit = vi
+      .spyOn(JmapProvider.prototype, 'submit')
+      .mockResolvedValue({ accepted: ['recipient@example.com'], rejected: [] })
+    const attempts = await Promise.allSettled([service.send(draft), service.send(draft)])
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(attempts[0]).toMatchObject({ status: 'fulfilled', value: { status: 'sent' } })
+    expect(attempts[1]).toMatchObject({ status: 'rejected' })
+    expect((await service.drafts())[0].status).toBe('sent')
+  })
+  it('does not send an older revision or silently substitute a newer queued edit', async () => {
+    const submit = vi
+      .spyOn(JmapProvider.prototype, 'submit')
+      .mockResolvedValue({ accepted: ['recipient@example.com'], rejected: [] })
+    const edit = { ...draft, text: 'Not approved', updatedAt: '2026-09-23T10:01:00.000Z' }
+    const saving = service.saveDraft(edit)
+    await expect(service.send(draft)).rejects.toThrow('newer')
+    await saving
+    await expect(service.holdSend(draft)).rejects.toThrow('newer')
+    expect(await service.drafts()).toEqual([edit])
+    expect(await service.heldSends()).toEqual([])
+    expect(submit).not.toHaveBeenCalled()
+  })
   it('reconciles a lost send response using server submission records', async () => {
     vi.spyOn(JmapProvider.prototype, 'submit').mockRejectedValue(
       new JmapError('network', 'Response lost'),
@@ -285,6 +391,22 @@ describe('durable mail operations', () => {
     expect(saved.text).toBe('Hello')
     expect(JmapProvider.prototype.createDraft).not.toHaveBeenCalled()
   })
+  it.each([{ replacement: [] }, { replacement: [{ ...mail, id: 'created' }] }])(
+    'keeps the previous draft if its replacement is missing or no longer a draft (%#)',
+    async ({ replacement }) => {
+      const original = { ...mail, id: 'original', keywords: { $draft: true } }
+      vi.mocked(JmapProvider.prototype.messages).mockImplementation(async (_a, [id]) =>
+        id === original.id ? [original] : replacement,
+      )
+      const result = await service.syncDraft({
+        ...draft,
+        serverId: original.id,
+        serverFingerprint: draftFingerprint(original),
+      })
+      expect(result).toMatchObject({ status: 'error', text: 'Hello', serverId: original.id })
+      expect(JmapProvider.prototype.update).not.toHaveBeenCalled()
+    },
+  )
   it.each([false, true])(
     'keeps JMAP replacement IDs through delayed saves (encrypted: %s)',
     async (encrypted) => {
@@ -404,6 +526,43 @@ describe('durable mail operations', () => {
     })
     expect((await service.drafts())[0].text).toBe('Hello')
   })
+  it('keeps a partially accepted draft immutable after a crash before its final save', async () => {
+    await service.saveDraft({
+      ...draft,
+      cc: [{ name: 'Sam', email: 'sam@example.org' }],
+      status: 'sending',
+    })
+    await store.write('submissions', [
+      {
+        draftId: draft.id,
+        accountId: account.id,
+        state: 'partial',
+        accepted: ['sam@example.org'],
+        rejected: [{ email: draft.to[0].email, reason: 'Rejected' }],
+        at: draft.updatedAt,
+      },
+    ])
+    service.dispose()
+    service = new MailService(store, () => {})
+    await service.init()
+    await service.saveDraft({ ...draft, text: 'Late autosave' })
+    expect((await service.drafts())[0]).toMatchObject({ status: 'sent', text: 'Hello' })
+    expect(await service.recoverRejected(draft.id)).toMatchObject({
+      text: 'Hello',
+      to: draft.to,
+      cc: [],
+    })
+  })
+  it('makes a rejected send editable after a crash before its final draft save', async () => {
+    await service.saveDraft({ ...draft, status: 'sending' })
+    await store.write('submissions', [
+      { draftId: draft.id, accountId: account.id, state: 'rejected', at: draft.updatedAt },
+    ])
+    service.dispose()
+    service = new MailService(store, () => {})
+    await service.init()
+    expect((await service.drafts())[0]).toMatchObject({ status: 'error', text: 'Hello' })
+  })
   it('does not send or delete a server draft changed by another client', async () => {
     const submit = vi
       .spyOn(JmapProvider.prototype, 'submit')
@@ -434,11 +593,175 @@ describe('durable mail operations', () => {
     expect(result.failedAccounts).toEqual([account.id])
   })
   it('synchronizes a closed offline draft on the next connected refresh', async () => {
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([
+      { ...mail, id: 'created', keywords: { $draft: true } },
+    ])
     await service.saveDraft(draft)
     await service.refresh()
     expect((await service.drafts())[0].status).toBe('synced')
     expect(JmapProvider.prototype.createDraft).toHaveBeenCalledTimes(1)
   })
+  it('does not recreate a draft deleted while an earlier background upload is running', async () => {
+    const later = { ...draft, id: '4167dd7d-1562-4c7f-9f3c-6351b879ffd7' }
+    await service.saveDraft(draft)
+    await service.saveDraft(later)
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([
+      { ...mail, id: 'created', keywords: { $draft: true } },
+    ])
+    vi.mocked(JmapProvider.prototype.createDraft).mockImplementationOnce(async () => {
+      await service.deleteDraft(later.id)
+      return 'created'
+    })
+    await service.refresh()
+    expect((await service.drafts()).map((d) => d.id)).toEqual([draft.id])
+    expect(JmapProvider.prototype.createDraft).toHaveBeenCalledTimes(1)
+  })
+  it.each([false, true])(
+    'saves edits during an older upload and keeps them after it finishes (failed: %s)',
+    async (failed) => {
+      const edit = { ...draft, text: 'New text', updatedAt: '2026-09-23T10:01:00.000Z' }
+      const remote = { ...mail, id: 'created', keywords: { $draft: true } }
+      vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([remote])
+      let during: Draft[] = []
+      vi.mocked(JmapProvider.prototype.createDraft).mockImplementationOnce(async () => {
+        await service.saveDraft(edit)
+        during = await store.read('drafts', [])
+        if (failed) throw new JmapError('network', 'Offline')
+        return remote.id
+      })
+      const result = await service.syncDraft(draft)
+      expect(during).toEqual([edit])
+      expect(result).toMatchObject(edit)
+      expect(await store.read('drafts', [])).toMatchObject([edit])
+      expect(result.serverId).toBe(failed ? undefined : remote.id)
+      expect(result.serverFingerprint).toBe(failed ? undefined : draftFingerprint(remote))
+      await service.saveDraft(draft)
+      expect((await service.drafts())[0].text).toBe('New text')
+    },
+  )
+  it('keeps edits protected when encryption is enabled during an earlier upload', async () => {
+    await service.encryption.vault.create('test-vault-password')
+    const text = 'Private revision'
+    vi.mocked(JmapProvider.prototype.createDraft).mockImplementationOnce(async () => {
+      await service.saveDraft({
+        ...draft,
+        encryption: 'encrypt',
+        text,
+        updatedAt: '2026-09-23T10:01:00.000Z',
+      })
+      return 'created'
+    })
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([
+      { ...mail, id: 'created', keywords: { $draft: true } },
+    ])
+    const result = await service.syncDraft(draft)
+    expect(result).toMatchObject({
+      text,
+      encryption: 'encrypt',
+      status: 'local',
+      serverId: 'created',
+    })
+    expect(service.encryption.vault.json<Draft>('draft:' + draft.id)).toMatchObject({
+      text,
+      serverId: 'created',
+    })
+    expect(await readFile(join(directory, 'drafts.json'), 'utf8')).not.toContain(text)
+  })
+  it('chains a second sync to the revision returned by the first upload', async () => {
+    let finish!: (id: string) => void
+    const create = vi.mocked(JmapProvider.prototype.createDraft)
+    create.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    create.mockResolvedValueOnce('second')
+    vi.mocked(JmapProvider.prototype.messages).mockImplementation(async (_a, [id]) => [
+      { ...mail, id, keywords: { $draft: true } },
+    ])
+    const upload = service.syncDraft(draft)
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    const edit = { ...draft, text: 'New text', updatedAt: '2026-09-23T10:01:00.000Z' }
+    const next = service.syncDraft(edit)
+    await vi.waitFor(async () => expect((await service.drafts())[0].text).toBe(edit.text))
+    expect(create).toHaveBeenCalledTimes(1)
+    finish('first')
+    await upload
+    expect(await next).toMatchObject({ serverId: 'second', status: 'synced', text: edit.text })
+    expect(create.mock.calls[1][1].serverId).toBe('first')
+    expect(vi.mocked(JmapProvider.prototype.update).mock.calls.at(-1)?.[2]).toEqual(['first'])
+  })
+  it('discards the revision being uploaded and rejects late saves and sends', async () => {
+    let finish!: (id: string) => void
+    vi.mocked(JmapProvider.prototype.createDraft).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([
+      { ...mail, id: 'created', keywords: { $draft: true } },
+    ])
+    const upload = service.syncDraft(draft)
+    await vi.waitFor(() => expect(finish).toBeDefined())
+    const discard = service.deleteDraft(draft.id)
+    finish('created')
+    await Promise.all([upload, discard])
+    expect(vi.mocked(JmapProvider.prototype.update).mock.calls.at(-1)?.[2]).toEqual(['created'])
+    await expect(service.saveDraft(draft)).rejects.toThrow('discarded')
+    await expect(service.send(draft)).rejects.toThrow('discarded')
+    expect(await service.drafts()).toEqual([])
+    expect(await store.read('drafts', [])).toEqual([])
+  })
+  it('allows editing again if the server refuses a discard', async () => {
+    const remote = { ...mail, keywords: { $draft: true } }
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([remote])
+    vi.mocked(JmapProvider.prototype.update).mockResolvedValueOnce({
+      updated: [],
+      failures: ['Read-only'],
+    })
+    await service.saveDraft({
+      ...draft,
+      serverId: remote.id,
+      serverFingerprint: draftFingerprint(remote),
+    })
+    await expect(service.deleteDraft(draft.id)).rejects.toThrow('preserved')
+    const edited = await service.saveDraft({ ...draft, text: 'Still editable' })
+    expect(edited).toMatchObject({ text: 'Still editable', serverId: remote.id })
+  })
+  it('uses the forwarded draft’s attachment disposition when uploading server blobs', async () => {
+    vi.spyOn(JmapProvider.prototype, 'download').mockResolvedValue(Buffer.from('picture'))
+    vi.spyOn(JmapProvider.prototype, 'upload').mockResolvedValue('uploaded')
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([
+      { ...mail, id: 'created', keywords: { $draft: true } },
+    ])
+    const [image] = await service.stageRemoteAttachments(account.id, [
+      { name: 'image.png', type: 'image/png', size: 7, blobId: 'original', cid: 'picture' },
+    ])
+    const saved = await service.syncDraft({ ...draft, attachments: [{ ...image, cid: undefined }] })
+    expect(saved.status).toBe('synced')
+    expect(saved.attachments[0].blobId).toBe('uploaded')
+    expect(saved.attachments[0].cid).toBeUndefined()
+  })
+  it.each([false, true])(
+    'releases a removed attachment only after the last draft drops it (protected: %s)',
+    async (encrypted) => {
+      if (encrypted) await service.encryption.vault.create('test-vault-password')
+      vi.spyOn(JmapProvider.prototype, 'download').mockResolvedValue(Buffer.from('picture'))
+      const attachments = await service.stageRemoteAttachments(
+        account.id,
+        [{ name: 'image.png', type: 'image/png', size: 7, blobId: 'original' }],
+        encrypted,
+      )
+      const first: Draft = { ...draft, encryption: encrypted ? 'encrypt' : undefined, attachments }
+      const second = { ...first, id: '4167dd7d-1562-4c7f-9f3c-6351b879ffd7' }
+      await service.saveDraft(first)
+      await service.saveDraft(second)
+      await service.saveDraft({ ...first, attachments: [] })
+      const id = attachments[0].id
+      expect(await service.readStagedAttachment(id)).toEqual(Buffer.from('picture'))
+      await service.saveDraft({ ...second, attachments: [] })
+      await expect(service.readStagedAttachment(id)).rejects.toThrow('missing')
+      await expect(stat(join(directory, 'attachments', id))).rejects.toMatchObject({
+        code: 'ENOENT',
+      })
+      expect(service.encryption.vault.ids('attachment:')).toEqual([])
+      expect(await store.read('staging', [])).toEqual([])
+    },
+  )
   it('recovers a completed submission when its final local draft write failed', async () => {
     const submit = vi
       .spyOn(JmapProvider.prototype, 'submit')
@@ -508,6 +831,44 @@ describe('durable mail operations', () => {
   it('never silently stores weakly encrypted credentials', () => {
     expect(() => encryptSecret('secret')).toThrow('Secure credential storage is unavailable')
   })
+  it('preserves the account and all drafts if a locked draft prevents removal', async () => {
+    await service.encryption.vault.create('test-vault-password')
+    await service.saveDraft(draft)
+    await service.saveDraft({
+      ...draft,
+      id: '4167dd7d-1562-4c7f-9f3c-6351b879ffd7',
+      encryption: 'encrypt',
+    })
+    await service.lockEncryption()
+    await expect(service.disconnect(account.connectionId)).rejects.toThrow('Unlock')
+    expect(await service.drafts()).toHaveLength(2)
+    expect(await service.mailboxes(account.id)).toEqual(boxes)
+    expect(await service.connectionSettings(account.connectionId)).toMatchObject({ name: 'Test' })
+  })
+  it('keeps both copies when discarding a draft with an attachment still in a locked vault', async () => {
+    await service.encryption.vault.create('test-vault-password')
+    vi.spyOn(JmapProvider.prototype, 'download').mockResolvedValue(Buffer.from('picture'))
+    const attachments = await service.stageRemoteAttachments(
+      account.id,
+      [{ name: 'image.png', type: 'image/png', size: 7, blobId: 'original' }],
+      true,
+    )
+    const remote = { ...mail, keywords: { $draft: true } }
+    vi.mocked(JmapProvider.prototype.messages).mockResolvedValue([remote])
+    await service.saveDraft({ ...draft, encryption: 'encrypt', attachments })
+    await service.saveDraft({
+      ...draft,
+      encryption: 'none',
+      downgradeConfirmed: true,
+      attachments,
+      serverId: remote.id,
+      serverFingerprint: draftFingerprint(remote),
+    })
+    await service.lockEncryption()
+    await expect(service.deleteDraft(draft.id)).rejects.toThrow('Unlock')
+    expect(JmapProvider.prototype.update).not.toHaveBeenCalled()
+    expect((await service.drafts())[0].id).toBe(draft.id)
+  })
   it('excludes mail contents and login details from diagnostics', async () => {
     await service.saveDraft(draft)
     const log = await service.diagnostics()
@@ -571,9 +932,13 @@ describe('undo send', () => {
     expect(await service.heldSends()).toEqual([])
     expect(await service.submissions()).toEqual([])
     // The draft is editable and sendable again.
-    await service.saveDraft({ ...draft, text: 'Edited', updatedAt: '2026-09-23T10:01:00.000Z' })
+    const edited = await service.saveDraft({
+      ...draft,
+      text: 'Edited',
+      updatedAt: '2026-09-23T10:01:00.000Z',
+    })
     expect((await service.drafts())[0].text).toBe('Edited')
-    expect((await service.send({ ...draft, text: 'Edited' })).status).toBe('sent')
+    expect((await service.send(edited)).status).toBe('sent')
   })
 
   it('can’t be undone once the message has left', async () => {
@@ -599,6 +964,22 @@ describe('undo send', () => {
     await expect(service.deleteDraft(draft.id)).rejects.toThrow()
     await expect(service.lockEncryption()).rejects.toThrow('Wait for drafts and sends')
     await expect(service.holdSend(draft)).rejects.toThrow()
+  })
+
+  it('keeps a simultaneous server sync from uploading a held draft or disabling undo', async () => {
+    await Promise.all([service.holdSend(draft), service.syncDraft(draft)])
+    expect(JmapProvider.prototype.createDraft).not.toHaveBeenCalled()
+    await expect(service.deleteDraft(draft.id)).rejects.toThrow()
+    await expect(service.cancelSend(draft.id)).resolves.toMatchObject({ text: 'Hello' })
+  })
+
+  it('does not remove an account while its message is waiting for undo', async () => {
+    await service.holdSend(draft)
+    await expect(service.disconnect(account.connectionId)).rejects.toThrow('Wait')
+    await expect(service.cancelSend(draft.id)).resolves.toMatchObject({ text: 'Hello' })
+    await service.disconnect(account.connectionId)
+    expect(service.accounts).toEqual([])
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('reports a send that fails after the window, keeping the draft', async () => {
@@ -747,6 +1128,19 @@ describe('server request budget', () => {
     release()
     await first
     expect(vi.mocked(JmapProvider.prototype.query).mock.calls.length - checks).toBe(2)
+  })
+  it('ignores a late unread count from a removed account', async () => {
+    await settle()
+    let finish!: (boxes: Mailbox[]) => void
+    vi.mocked(JmapProvider.prototype.mailboxes).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    const check = service.refreshConnection(account.connectionId)
+    await service.disconnect(account.connectionId)
+    events = []
+    finish([{ ...boxes[0], unreadEmails: 17 }])
+    await check
+    expect(events).toEqual([])
   })
   it('treats a pause the server asked for as a pause, not an outage', async () => {
     await settle()

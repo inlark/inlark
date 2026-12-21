@@ -75,11 +75,9 @@ export function listConversations(
   const listed = new Map<string, { conversation: Conversation; requestedAt?: number }>()
   for (const page of pages)
     for (const conversation of page.items) {
-      const earlier = listed.get(conversation.key)?.requestedAt ?? -Infinity
-      listed.set(conversation.key, {
-        conversation,
-        requestedAt: Math.max(earlier, page.requestedAt ?? -Infinity),
-      })
+      const previous = listed.get(conversation.key)?.requestedAt ?? -Infinity
+      if ((page.requestedAt ?? -Infinity) >= previous)
+        listed.set(conversation.key, { conversation, requestedAt: page.requestedAt })
     }
   return [...listed.values()].flatMap(({ conversation, requestedAt }) => {
     let shown: Conversation | undefined = conversation
@@ -94,6 +92,18 @@ export function listConversations(
     }
     return shown ? [shown] : []
   })
+}
+
+/** When the next page arrives, the reader steps through the same rows the list would show. */
+export function nextAfterLoad(
+  pages: readonly ListPage[],
+  pending: readonly PendingChange[],
+  list: string,
+  current: string,
+) {
+  const rows = listConversations(pages, pending, list)
+  const index = rows.findIndex((row) => row.key === current)
+  return index < 0 ? undefined : rows[index + 1]
 }
 
 /**

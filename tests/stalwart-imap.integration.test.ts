@@ -93,6 +93,9 @@ describe.skipIf(!ready)('disposable Stalwart IMAP/SMTP integration', () => {
     const wrong = imap('tls', { password: 'wrong-' + randomUUID() })
     await expect(wrong.connect()).rejects.toMatchObject({ code: 'authentication' })
     await wrong.close()
+    // Stalwart allows five SMTP connections per IP per second. The certificate checks
+    // opened four, so start a fresh window for the three credential checks below.
+    await new Promise((resolve) => setTimeout(resolve, 1000))
     for (const security of ['tls', 'starttls'] as const) {
       const p = imap(security)
       expect(await p.connect()).toHaveLength(1)

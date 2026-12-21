@@ -514,7 +514,19 @@ describe('JMAP discovery', () => {
     expect(await found({ status: 404 })).toEqual([])
     expect(await found({ body: '<html>Welcome</html>' })).toEqual([])
     expect(await found({ body: '{"capabilities":null}' })).toEqual([])
+    expect(await found({ body: '{"capabilities":[]}' })).toEqual([])
     expect(await found({ status: 500 })).toEqual([])
+  })
+
+  it('keeps the query string of a redirected JMAP session URL', async () => {
+    const target = 'https://jmap.example.net/.well-known/jmap?domain=example.com'
+    const fake = fakeTransport({
+      [wellKnown]: { status: 302, headers: { location: target } },
+      [target]: { status: 401 },
+    })
+    expect(hosts(await discoverAccount(email, fake.transport))).toEqual([
+      'jmap-well-known ' + target,
+    ])
   })
 
   it('follows HTTPS redirects and reports the final origin', async () => {

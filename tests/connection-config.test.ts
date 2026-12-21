@@ -52,6 +52,15 @@ describe('connection configuration validation', () => {
     expect(accountSchema.safeParse(separate).success).toBe(false)
     expect(accountSchema.safeParse({ ...separate, outgoingPassword: 'other' }).success).toBe(true)
   })
+  it('reports invalid JMAP addresses on the server URL field without throwing', () => {
+    for (const serverUrl of ['', 'mail.example.com', 'https://', 'http://mail.example.com']) {
+      const result = accountSchema.safeParse({
+        ...imap,
+        config: { protocol: 'jmap', serverUrl, username: 'me' },
+      })
+      expect(result.error?.issues[0]?.path, serverUrl).toEqual(['config', 'serverUrl'])
+    }
+  })
   it('keeps legacy JMAP input shape out of the connect contract', () => {
     const legacy = {
       serverUrl: 'https://mail.example',

@@ -24,15 +24,15 @@ export interface ImapPort {
   list(): Promise<FolderListing[]>
   status(path: string): Promise<MailboxStatus>
   select(path: string): Promise<SelectedMailbox>
-  /** UID SEARCH in the selected mailbox. */
+  /** UID SEARCH in the selected mailbox, in ascending UID order. */
   search(criteria: SearchCriteria): Promise<number[]>
   /** UID FETCH in the selected mailbox. `range` is a UID set such as `1:*` or `4,8,15`. */
   fetch(range: string, query: FetchQuery, changedSince?: string): Promise<FetchedMessage[]>
   /** The complete message, or undefined if it no longer exists or exceeds `maxBytes`. */
   source(uid: number, maxBytes: number): Promise<Uint8Array | undefined>
   /**
-   * One body part, with transfer encoding decoded and text converted to UTF-8. Larger parts
-   * fail unless `truncate` is set, which returns the first `maxBytes` (for previews).
+   * One body part with only its transfer encoding decoded. Larger parts fail unless
+   * `truncate` is set, which returns the first `maxBytes`.
    */
   download(uid: number, part: string, maxBytes: number, truncate?: boolean): Promise<Uint8Array>
   /**

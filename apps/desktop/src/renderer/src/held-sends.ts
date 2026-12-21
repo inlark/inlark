@@ -61,7 +61,7 @@ export function useHeldSends({ onReopen }: { onReopen: (draft: Draft) => void })
     try {
       const draft = (await api.drafts()).find((d) => d.id === draftId)
       if (!draft) throw new Error('This draft is no longer available.')
-      await localSaveDraft(draft)
+      if (!draft.locked) await localSaveDraft(draft)
       if (toast !== undefined) toasts.dismiss(toast)
       reopen.current(draft)
     } catch (error) {
@@ -78,7 +78,7 @@ export function useHeldSends({ onReopen }: { onReopen: (draft: Draft) => void })
         shown.current.delete(send.draftId)
         cancelling.current.delete(send.draftId)
         toasts.show({ text: 'Sending undone' }, toast)
-        await localSaveDraft(draft).catch(() => {})
+        if (!draft.locked) await localSaveDraft(draft).catch(() => {})
         void refreshDrafts()
         reopen.current(draft)
       },

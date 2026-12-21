@@ -352,6 +352,19 @@ describe('signing in with Microsoft', () => {
     expect(await impatient.auth.finish(third.id)).toMatchObject({ ok: false, reason: 'timeout' })
   })
 
+  it('only opens the latest sign-in when the loopback listeners start together', async () => {
+    const { auth, opened } = setup()
+    const [first, second] = await Promise.all([
+      auth.start('first@outlook.com'),
+      auth.start('second@outlook.com'),
+    ])
+    expect(opened).toEqual([second.url])
+    expect(await auth.finish(first.id)).toMatchObject({ ok: false, reason: 'cancelled' })
+    await expect(comeBack(first.url, { code: 'late' })).rejects.toThrow()
+    await comeBack(second.url, { code: 'accepted' })
+    expect(await auth.finish(second.id)).toMatchObject({ ok: true })
+  })
+
   it('still offers the link when the browser cannot be opened', async () => {
     const { auth } = setup({
       open: async () => {
@@ -453,6 +466,20 @@ describe('staying signed in with Microsoft', () => {
     for (let i = 0; i < 3; i++)
       await expect(session.accessToken('mail')).rejects.toMatchObject({ code: 'network' })
     expect(session.refreshToken()).toBe('saved-refresh')
+  })
+
+  it('keeps a valid login through incomplete responses and temporary service errors', async () => {
+    const { endpoint, session } = resumed()
+    endpoint.queue.push(
+      new Response('{"access_token":'),
+      Response.json(null),
+      Response.json({ access_token: '' }),
+      refuse('server_error'),
+    )
+    for (let i = 0; i < 4; i++)
+      await expect(session.accessToken('mail')).rejects.toMatchObject({ code: 'network' })
+    expect(session.refreshToken()).toBe('saved-refresh')
+    expect(await session.accessToken('mail')).toBe('access-1')
   })
 
   it('keeps reading mail when only sending another way was never allowed', async () => {

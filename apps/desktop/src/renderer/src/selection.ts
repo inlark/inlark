@@ -1,3 +1,31 @@
+import type { Conversation } from '@inlark/core'
+
+/** What a mail action from the keyboard, command menu or selection bar would affect. */
+export function conversationSelection(
+  conversations: readonly Pick<Conversation, 'key' | 'accountId' | 'id' | 'starred'>[],
+  { thread, threadAccount }: { thread?: string; threadAccount?: string },
+  selected: ReadonlySet<string>,
+  focused: string,
+  allMatching: boolean,
+) {
+  // The list keeps its selection while the reader is open, but even “all” is scoped to the list.
+  if (thread)
+    return {
+      targets: threadAccount ? [{ accountId: threadAccount, threadId: thread }] : [],
+      allMatching: false,
+      starred: false,
+    }
+  const chosen = conversations.filter((c) =>
+    selected.size ? selected.has(c.key) : c.key === focused,
+  )
+  const bulk = allMatching && selected.size > 0
+  return {
+    targets: chosen.map((c) => ({ accountId: c.accountId, threadId: c.id })),
+    allMatching: bulk,
+    starred: !bulk && chosen.length > 0 && chosen.every((c) => c.starred),
+  }
+}
+
 /**
  * Where a step of `delta` from `current` lands in a list of `count`, staying inside it. With
  * nothing current (`-1`) any step lands on the first item, and at either end a step outward
@@ -5,6 +33,10 @@
  */
 export const stepIndex = (count: number, current: number, delta: number) =>
   Math.max(0, Math.min(count - 1, current + delta))
+
+/** A page can lose every row to deletions before it arrives, leaving nothing to scroll. */
+export const nearListEnd = (count: number, lastVisible: number | undefined) =>
+  !count || (lastVisible !== undefined && lastVisible > count - 12)
 
 /**
  * Where focus goes when `removed` conversations leave a list of `keys`. Focus on a conversation

@@ -93,7 +93,14 @@ import {
   ConversationListSkeleton,
   type ConversationListHandle,
 } from './ConversationList'
-import { DraftRows, DraftSelectionBar, deletable, type DraftItem } from './DraftList'
+import {
+  DraftRows,
+  DraftSelectionBar,
+  deletable,
+  draftAtOffset,
+  draftForEditor,
+  type DraftItem,
+} from './DraftList'
 import { longDate } from './mail-date'
 import {
   ShortcutDialog,
@@ -105,12 +112,18 @@ import {
 import { messageText } from './message-text'
 import { signatureBlock, signatureText } from './signature'
 import { textSignatureMarker } from './composer-document'
-import { focusAfterRemoval, selectConversation, stepIndex } from './selection'
+import {
+  conversationSelection,
+  focusAfterRemoval,
+  selectConversation,
+  stepIndex,
+} from './selection'
 import {
   forgettable,
   isLeaving,
   leavesList,
   listConversations,
+  nextAfterLoad,
   requestTime,
   targetKey,
   withPendingFlags,
@@ -136,7 +149,7 @@ import { SubmissionList } from './SendingStatus'
 import { useHeldSends } from './held-sends'
 import { ProgressToast, Toaster, toasts } from './Toasts'
 import { AuthAnnouncer, authCommandLabel, authKey, linkHost, runAuth } from './auth-action'
-import type { LiveToast, ToastInput } from './toast-stack'
+import { undoOutcome, type LiveToast, type ToastInput } from './toast-stack'
 import { IndexingMeter } from './IndexingMeter'
 import { UpdateNotice } from './UpdateNotice'
 import { openSupportPage } from './SupportCard'
@@ -151,6 +164,7 @@ import {
   draftMatches,
   locationOptions,
   matchesWords,
+  validMailRoute,
   widerLocation,
   type MailLocation,
 } from './search-scope'
@@ -182,7 +196,7 @@ const escapeHtml = (s: string) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
   )
 export function App() {
-  const route = useSearch({ from: '/' }),
+  const savedRoute = useSearch({ from: '/' }),
     navigate = useNavigate()
   const boot = useQuery({ queryKey: ['bootstrap'], queryFn: () => api.bootstrap() })
   const bootstrap: Bootstrap = boot.data || {
@@ -193,6 +207,7 @@ export function App() {
     version: packagedVersion,
   }
   const { accounts, settings } = bootstrap
+  const route = boot.data ? validMailRoute(savedRoute, accounts) : savedRoute
   /** Whether this device had an account when inlark last ran, known before anything loads. */
   const [hadAccounts] = useState(() =>
     expectsAccounts(
@@ -239,6 +254,7 @@ export function App() {
     [settingsTab, setSettingsTab] = useState('general'),
     [addingAccount, setAddingAccount] = useState(false)
   const [composer, setComposer] = useState<Draft>(),
+    [openingDraft, setOpeningDraft] = useState(false),
     [paletteOpen, setPaletteOpen] = useState(false),
     [help, setHelp] = useState(false)
   const [searchOpen, setSearchOpen] = useState(!!route.q),
@@ -247,7 +263,7 @@ export function App() {
     [filterOpen, setFilterOpen] = useState(false)
   const [selected, setSelected] = useState(new Set<string>()),
     [focused, setFocused] = useState(''),
-    [allMatching, setAllMatching] = useState(false)
+    [matchingSelected, setAllMatching] = useState(false)
   const undoTarget = useSyncExternalStore(toasts.subscribe, toasts.undoTarget)
   /** Whether an action on every matching conversation is running; nothing else runs meanwhile. */
   const [busy, setBusy] = useState(false),
@@ -273,6 +289,7 @@ export function App() {
     [confirmAction, setConfirmAction] = useState<MailAction>()
   const listRef = useRef<HTMLDivElement>(null),
     listHandle = useRef<ConversationListHandle>(null),
+    navigation = useRef(0),
     offsets = useRef(new Map<string, number>()),
     lastRead = useRef(''),
     searchInput = useRef<HTMLInputElement>(null)
@@ -285,7 +302,9 @@ export function App() {
   const pendingMailto = useRef<string | undefined>(undefined)
   const notify = (text: string, tone?: 'error' | 'info') => toasts.show({ text, tone })
   const fail = (error: unknown) => notify(friendlyError(error), 'error')
-  const heldSends = useHeldSends({ onReopen: setComposer })
+  const reopenDraft = (draft: Draft) =>
+    void openDraft({ kind: 'local', key: 'local:' + draft.id, draft })
+  const heldSends = useHeldSends({ onReopen: reopenDraft })
   const shortcuts = useShortcuts()
   const keys = useShortcutText()
   const explain = ({ account, reason }: { account: { name: string }; reason: string }) =>
@@ -331,21 +350,30 @@ export function App() {
   const query: MailQuery = useMemo(
     () => ({
       view,
-      // A remembered location can name an account that was removed since; show all mail instead.
-      accountId: accounts.some((a) => a.id === route.account) ? route.account : undefined,
+      accountId: route.account,
       mailboxId: route.folder,
       text: route.q || undefined,
       ...filters,
     }),
-    [view, route.account, route.folder, route.q, filters, accounts],
+    [view, route.account, route.folder, route.q, filters],
   )
   const queryId = JSON.stringify(query)
   useEffect(() => {
     setSelected(new Set())
+    setDraftSelected(new Set())
     setAllMatching(false)
     setFocused('')
     selectionAnchor.current = undefined
+    draftAnchor.current = undefined
   }, [queryId])
+  // A notification or navigation cannot retarget a pending confirmation to a different message.
+  useLayoutEffect(
+    () => setConfirmAction(undefined),
+    [queryId, route.thread, route.threadAccount, selected, focused, matchingSelected],
+  )
+  useLayoutEffect(() => {
+    navigation.current++
+  }, [queryId, route.thread, route.threadAccount])
   const mail = useInfiniteQuery({
     queryKey: ['mail', query],
     // Each page notes when it was asked for, to tell which actions it can't show yet.
@@ -361,6 +389,8 @@ export function App() {
     () => listConversations(mail.data?.pages || [], pending, queryId),
     [mail.data, pending, queryId],
   )
+  // Failed page loads wait for Retry instead of starting another request on each render.
+  const moreConversations = !!mail.hasNextPage && !mail.isError
   /** The pages of the list a change was made in, as they're kept now. */
   const listPages = (change: PendingChange) =>
     queryClient.getQueryData<{ pages: ListPage[] }>(['mail', JSON.parse(change.list)])?.pages
@@ -370,24 +400,6 @@ export function App() {
         current.filter((change) => !forgettable(change, listPages(change))),
       )
   }, [pending, mail.data])
-  // When the focused conversation leaves the list, deleted here or elsewhere, focus moves on to
-  // the one that takes its place, so the next key carries on from there instead of the top.
-  const shown = useRef({ queryId, keys: [] as string[] })
-  useLayoutEffect(() => {
-    const before = shown.current
-    const keys = conversations.map((c) => c.key)
-    shown.current = { queryId, keys }
-    if (before.queryId !== queryId || !focused) return
-    const present = new Set(keys)
-    if (present.has(focused)) return
-    const next = focusAfterRemoval(
-      before.keys,
-      new Set(before.keys.filter((key) => !present.has(key))),
-      focused,
-      settings.afterArchive === 'previous' ? 'previous' : 'next',
-    )
-    if (next !== focused) setFocused(next ?? '')
-  }, [conversations])
   const total = mail.data?.pages[0]?.total || 0
   // Accounts still indexing may be missing older mail, so their results are never the whole story.
   const incomplete = useMemo(
@@ -447,7 +459,39 @@ export function App() {
     ],
     [conversations, drafts.data, localDraftsHere],
   )
-  const draftItems = allDraftItems.filter((item) => !discarding.has(item.key))
+  const draftItems = useMemo(
+    () => allDraftItems.filter((item) => !discarding.has(item.key)),
+    [allDraftItems, discarding],
+  )
+  const selectableDrafts = useMemo(
+    () => draftItems.filter(deletable).map((item) => item.key),
+    [draftItems],
+  )
+  // Keep selection and focus on the rows the user can see. A server draft can become a local
+  // draft, and a draft that is being sent or has been locked can no longer be deleted.
+  const shown = useRef({ queryId, keys: [] as string[] })
+  const rows = view === 'drafts' ? draftItems : conversations
+  useLayoutEffect(() => {
+    const before = shown.current
+    const keys = rows.map((row) => row.key)
+    shown.current = { queryId, keys }
+    if (before.queryId !== queryId) return
+    const present = new Set(keys)
+    const allowed = view === 'drafts' ? new Set(selectableDrafts) : present
+    const update = view === 'drafts' ? setDraftSelected : setSelected
+    update((current) => {
+      const kept = [...current].filter((key) => allowed.has(key))
+      return kept.length === current.size ? current : new Set(kept)
+    })
+    if (!focused || present.has(focused)) return
+    const next = focusAfterRemoval(
+      before.keys,
+      new Set(before.keys.filter((key) => !present.has(key))),
+      focused,
+      settings.afterArchive === 'previous' ? 'previous' : 'next',
+    )
+    if (next !== focused) setFocused(next ?? '')
+  }, [rows, queryId])
   const loadingCount = mail.isLoading || (view === 'drafts' && drafts.isLoading)
   // Synced drafts can already be visible locally while the server list is still catching up.
   const draftTotal =
@@ -503,6 +547,7 @@ export function App() {
   }, [density])
   const blocked =
     !!composer ||
+    openingDraft ||
     settingsOpen ||
     paletteOpen ||
     help ||
@@ -511,6 +556,7 @@ export function App() {
     !!moveTargets ||
     !!confirmAction
   const go = (next: Partial<typeof route>, reset = true) => {
+    navigation.current++
     if (reset) {
       setSelected(new Set())
       setDraftSelected(new Set())
@@ -528,12 +574,11 @@ export function App() {
     setFocused(c.key)
     go({ thread: c.id, threadAccount: c.accountId }, false)
   }
-  const targets = (): MutationTarget[] =>
-    route.thread
-      ? [{ accountId: route.threadAccount!, threadId: route.thread }]
-      : conversations
-          .filter((c) => selected.has(c.key) || (!selected.size && c.key === focused))
-          .map((c) => ({ accountId: c.accountId, threadId: c.id }))
+  const {
+    targets,
+    allMatching,
+    starred: selectionStarred,
+  } = conversationSelection(conversations, route, selected, focused, matchingSelected)
   const deselect = (keys: ReadonlySet<string>) =>
     setSelected((current) =>
       [...current].some((key) => keys.has(key))
@@ -556,7 +601,7 @@ export function App() {
         ? route.account
           ? [route.account]
           : accounts.map((a) => a.id)
-        : targetAccounts(explicit || targets()),
+        : targetAccounts(explicit || targets),
       action,
     )
     if (limit) {
@@ -569,7 +614,7 @@ export function App() {
     }
     // A conversation on its way out has already left; a key pressed again before the reader
     // moved on must not act on it twice.
-    const chosen = (explicit || targets()).filter((t) => !isLeaving(pendingNow.current, t))
+    const chosen = (explicit || targets).filter((t) => !isLeaving(pendingNow.current, t))
     if (!chosen.length && !bulk) return
     const leaves = leavesList(action)
     // Triage flows straight into the next conversation instead of bouncing to the list.
@@ -607,25 +652,30 @@ export function App() {
       // Whatever is asked for from now on shows what the server did, including what it couldn't.
       updateChange({ answeredAt: requestTime() })
       const count = bulk ? result.changed : chosen.length
+      const text = result.failures.length
+        ? result.changed + ' updated · ' + result.failures[0]
+        : (count > 1 ? count.toLocaleString() + ' conversations · ' : '') +
+          {
+            archive: 'Archived',
+            trash: 'Moved to trash',
+            spam: 'Marked as spam',
+            read: 'Marked as read',
+            unread: 'Marked as unread',
+            star: 'Starred',
+            unstar: 'Star removed',
+            move: 'Moved',
+            restore: 'Restored to inbox',
+            notSpam: 'Moved to inbox',
+            destroy: 'Permanently deleted',
+          }[action]
       toasts.show({
         tone: result.failures.length ? 'error' : undefined,
-        text: result.failures.length
-          ? result.changed + ' updated · ' + result.failures[0]
-          : (count > 1 ? count.toLocaleString() + ' conversations · ' : '') +
-            {
-              archive: 'Archived',
-              trash: 'Moved to trash',
-              spam: 'Marked as spam',
-              read: 'Marked as read',
-              unread: 'Marked as unread',
-              star: 'Starred',
-              unstar: 'Star removed',
-              move: 'Moved',
-              restore: 'Restored to inbox',
-              notSpam: 'Moved to inbox',
-              destroy: 'Permanently deleted',
-            }[action],
+        text: result.undoable
+          ? text +
+            ` · Can undo ${result.undoable.toLocaleString()} of ${result.changed.toLocaleString()} messages`
+          : text,
         undoId: result.undoId,
+        undoTotal: result.undoable ? result.changed : undefined,
       })
       if (action === 'archive' && result.changed) noteFirstKey('archive')
       if (change) deselect(change.keys)
@@ -661,7 +711,7 @@ export function App() {
         ? route.account
           ? [route.account]
           : accounts.map((a) => a.id)
-        : targetAccounts(targets()),
+        : targetAccounts(targets),
       action,
     )?.reason
   const compose = async (
@@ -686,9 +736,7 @@ export function App() {
         notify('This account has no permitted sending identities.', 'error')
         return
       }
-      const recipients = message
-        ? replyRecipients(message, identities, kind === 'replyAll')
-        : undefined
+      const recipients = message ? replyRecipients(message, identities, kind) : undefined
       const identity = recipients?.identity || identities[0]
       const signature = identitySignature(settings, identity)
       const who = (list: Address[]) =>
@@ -799,20 +847,30 @@ export function App() {
    * `byKey` is set when a shortcut asked for the step, rather than a button in the reader.
    */
   const step = (delta: number, repeat = false, byKey = false) => {
+    if (view === 'drafts' && !route.thread) {
+      const next = draftAtOffset(draftItems, focused, delta)
+      if (next && next.key !== focused) {
+        setFocused(next.key)
+        if (byKey) noteFirstKey('move')
+      }
+      return
+    }
     if (repeat && route.thread) setSkimming(true)
     if (
       route.thread &&
       delta > 0 &&
-      conversations.at(-1)?.id === route.thread &&
-      conversations.at(-1)?.accountId === route.threadAccount &&
+      listed &&
+      listed.key === conversations.at(-1)?.key &&
       mail.hasNextPage
     ) {
+      if (mail.isFetchingNextPage) return
+      const requested = ++navigation.current
       void mail
         .fetchNextPage()
         .then((result) => {
-          const next = result.data?.pages
-            .flatMap((p) => p.items)
-            .find((c) => !conversations.some((old) => old.key === c.key))
+          // A slow page must not reopen the reader after Back or a step the other way.
+          if (requested !== navigation.current || !result.data) return
+          const next = nextAfterLoad(result.data.pages, pendingNow.current, queryId, listed.key)
           if (next) {
             if (byKey) noteFirstKey('move')
             open(next)
@@ -834,6 +892,7 @@ export function App() {
       if (route.thread) open(next)
       else {
         setFocused(next.key)
+        listRef.current?.focus({ preventScroll: true })
         listHandle.current?.scrollToConversation(next.key)
       }
     }
@@ -851,33 +910,36 @@ export function App() {
     if (!range || !selectionAnchor.current) selectionAnchor.current = key
   }
   const toggleDraft = (key: string, range = false) => {
-    setDraftSelected((previous) =>
-      selectConversation(
-        draftItems.filter(deletable).map((item) => item.key),
-        previous,
-        key,
-        range ? draftAnchor.current : undefined,
-      ),
-    )
-    if (!range || !draftAnchor.current) draftAnchor.current = key
+    if (!selectableDrafts.includes(key)) return
+    const anchor = range ? draftAnchor.current : undefined
+    setDraftSelected((previous) => selectConversation(selectableDrafts, previous, key, anchor))
+    if (!anchor || !selectableDrafts.includes(anchor)) draftAnchor.current = key
   }
   const openDraft = async (item: DraftItem) => {
-    if (item.kind === 'local' && item.draft.status === 'sending') {
-      notify(
-        '“' +
-          (item.draft.subject || 'No subject') +
-          '” is about to be sent. Undo it from its notification to make changes.',
-        'info',
-      )
-      return
-    }
-    if (item.kind === 'local') return setComposer(item.draft)
+    if (openingDraft) return
+    setOpeningDraft(true)
     try {
-      const draft = await api.resumeDraft(item.message.accountId, item.message.id)
-      await localSaveDraft(draft)
-      setComposer(draft)
+      const draft = await draftForEditor(item, api, unlock)
+      if (!draft) return
+      if (draft.status === 'sending') {
+        notify(
+          '“' +
+            (draft.subject || 'No subject') +
+            '” is about to be sent. Undo it from its notification to make changes.',
+          'info',
+        )
+        return
+      }
+      if (item.kind === 'server') {
+        await localSaveDraft(draft)
+        setFocused((key) => (key === item.key ? 'local:' + draft.id : key))
+        void queryClient.invalidateQueries({ queryKey: ['drafts'] })
+      }
+      setComposer((current) => current ?? draft)
     } catch (e) {
       fail(e)
+    } finally {
+      setOpeningDraft(false)
     }
   }
   const commitDiscard = async (items: DraftItem[]) => {
@@ -1086,10 +1148,7 @@ export function App() {
     toasts.show({ text: 'Undoing…', tone: 'progress' }, target.id)
     try {
       const result = await inOrder(() => api.undo(target.undoId!))
-      toasts.show(
-        result.failures.length ? { text: result.failures[0], tone: 'error' } : { text: 'Undone.' },
-        target.id,
-      )
+      toasts.show(undoOutcome(result, target.undoTotal), target.id)
       await refresh()
     } catch (e) {
       toasts.show({ text: friendlyError(e), tone: 'error' }, target.id)
@@ -1113,6 +1172,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [arriving])
   const focusSearch = () => {
+    if (route.thread) back()
     setSearchOpen(true)
     requestAnimationFrame(() => searchInput.current?.select())
   }
@@ -1151,27 +1211,32 @@ export function App() {
   }
   const toggleStar = () =>
     void act(
-      (
-        route.thread
-          ? threadMessages?.some((m) => m.keywords.$flagged)
-          : conversations.find((c) => c.key === focused)?.starred
-      )
+      (route.thread ? threadMessages?.some((m) => m.keywords.$flagged) : selectionStarred)
         ? 'unstar'
         : 'star',
     )
-  const hasTarget = !!route.thread || !!selected.size || !!focused
+  const hasTarget = !!route.thread || (view !== 'drafts' && (!!selected.size || !!focused))
   /** Opens a conversation the user picked, as opposed to one the reader moved on to by itself. */
   const openChosen = (c: Conversation) => {
     noteFirstKey('open')
     open(c)
   }
   const openFocused = () => {
+    if (view === 'drafts') {
+      const item = draftAtOffset(draftItems, focused, 0)
+      if (item) {
+        setFocused(item.key)
+        void openDraft(item)
+      }
+      return
+    }
     const c = conversations.find((c) => c.key === focused) || conversations[0]
     if (c && !route.thread) openChosen(c)
   }
   // In Drafts, the trash keys delete the selected drafts rather than moving conversations.
-  const trashKey = () => (view === 'drafts' ? discardDrafts(draftSelected) : void act('trash'))
-  const canTrash = !blocked && (view === 'drafts' ? !!draftSelected.size : hasTarget)
+  const draftList = view === 'drafts' && !route.thread
+  const trashKey = () => (draftList ? discardDrafts(draftSelected) : void act('trash'))
+  const canTrash = !blocked && (draftList ? !!draftSelected.size : hasTarget)
   const canAct = !blocked && hasTarget
   const inList = !blocked && !route.thread
   const inThread = !blocked && !!route.thread && !!latest
@@ -1236,7 +1301,7 @@ export function App() {
       createFolder: { run: createFolder, enabled: !blocked && !!accounts.length },
       next: { run: (event) => step(1, event?.repeat, true) },
       previous: { run: (event) => step(-1, event?.repeat, true) },
-      open: { run: openFocused },
+      open: { run: openFocused, enabled: inList, ignoreRepeat: true },
       authAction: {
         run: () => authTarget && void applyAuth(authTarget.candidate, authTarget.key),
         enabled: !blocked && !!authTarget,
@@ -1258,20 +1323,19 @@ export function App() {
       },
       select: {
         run: () => {
-          if (focused) toggle(focused)
+          if (focused) (draftList ? toggleDraft : toggle)(focused)
         },
         enabled: inList,
       },
       selectRange: {
         run: () => {
-          if (focused) toggle(focused, true)
+          if (focused) (draftList ? toggleDraft : toggle)(focused, true)
         },
         enabled: inList,
       },
       selectAll: {
         run: () => {
-          if (view === 'drafts')
-            return setDraftSelected(new Set(draftItems.filter(deletable).map((item) => item.key)))
+          if (view === 'drafts') return setDraftSelected(new Set(selectableDrafts))
           setSelected(new Set(conversations.map((c) => c.key)))
           setAllMatching(false)
         },
@@ -1296,7 +1360,7 @@ export function App() {
       unread: { run: () => void act('unread'), enabled: canAct, ignoreRepeat: true },
       read: { run: () => void act('read'), enabled: canAct, ignoreRepeat: true },
       star: { run: toggleStar, enabled: canAct, ignoreRepeat: true },
-      move: { run: () => openMove(targets()), enabled: canAct && !allMatching },
+      move: { run: () => openMove(targets), enabled: canAct && !allMatching },
       undo: { run: () => toasts.undo(), enabled: !blocked && !!undoTarget, ignoreRepeat: true },
       reply: { run: () => latest && void compose(latest), enabled: inThread },
       replyAll: { run: () => latest && void compose(latest, 'replyAll'), enabled: inThread },
@@ -1455,7 +1519,7 @@ export function App() {
                 icon: FolderInput,
                 key: keys('move'),
                 keywords: 'label file',
-                run: () => openMove(targets()),
+                run: () => openMove(targets),
                 ...limited('move'),
               },
             ]
@@ -1851,9 +1915,6 @@ export function App() {
       timeZone: 'UTC',
     })
   const selectedCount = allMatching ? total : selected.size
-  const selectedConversations = conversations.filter((c) => selected.has(c.key))
-  const selectionStarred =
-    !allMatching && !!selectedConversations.length && selectedConversations.every((c) => c.starred)
   const changeFolder = async (name: string) => {
     if (!folderDialog) return
     const accountId = folderDialog.accountId || folderDialog.folder?.accountId || folderAccountId
@@ -1973,7 +2034,7 @@ export function App() {
       />
       <ConfirmActionDialog
         action={confirmAction}
-        count={allMatching ? total : targets().length}
+        count={allMatching ? total : targets.length}
         onClose={() => setConfirmAction(undefined)}
         onConfirm={(action) => {
           setConfirmAction(undefined)
@@ -2004,6 +2065,19 @@ export function App() {
     )
   return (
     <div
+      onKeyDown={(event) => {
+        // Enter activates a tabbed-to button, even when it also opens the focused conversation.
+        if (
+          event.key === 'Enter' &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.target instanceof Element &&
+          event.target.closest('button, a[href], [role="checkbox"]')
+        )
+          event.stopPropagation()
+      }}
       className={cn(
         'app-shell flex h-full min-w-0 pt-[max(8px,var(--titlebar-height))] pb-2 pr-2 pl-0 bg-sidebar',
         '[--row-height:64px] [--rail:224px]',
@@ -2078,12 +2152,14 @@ export function App() {
               position={activeIndex >= 0 ? activeIndex + 1 + ' of ' + total.toLocaleString() : ''}
               loading={thread.isPlaceholderData}
               onAction={(action) => void act(action)}
-              onMove={() => openMove(targets())}
+              onMove={() => openMove(targets)}
               onReply={(message, kind) => void compose(message, kind)}
               onEditDraft={(message) => void openDraft(threadDraft(message))}
               onDiscardDraft={(message) => {
                 const item = threadDraft(message)
                 if (deletable(item)) discardDraftItems([item])
+                else if (item.kind === 'server' || item.draft.locked)
+                  notify('Unlock your encryption keys before deleting this draft.')
                 else notify('Check this message’s delivery status before deleting the draft.')
               }}
               notify={notify}
@@ -2492,7 +2568,7 @@ export function App() {
                     <ShortcutHint id="star" className="menu-shortcut ml-auto" />
                   </MenuItem>
                   <MenuItem
-                    onClick={() => openMove(targets())}
+                    onClick={() => openMove(targets)}
                     disabled={allMatching || !!unavailable('move')}
                   >
                     <FolderInput size={14} />
@@ -2570,10 +2646,8 @@ export function App() {
             {view === 'drafts' && !!draftSelected.size && (
               <DraftSelectionBar
                 count={draftSelected.size}
-                total={draftItems.filter(deletable).length}
-                onSelectAll={() =>
-                  setDraftSelected(new Set(draftItems.filter(deletable).map((item) => item.key)))
-                }
+                total={selectableDrafts.length}
+                onSelectAll={() => setDraftSelected(new Set(selectableDrafts))}
                 onDelete={() => discardDrafts(draftSelected)}
                 onClear={() => setDraftSelected(new Set())}
               />
@@ -2613,7 +2687,7 @@ export function App() {
                 <SubmissionList
                   submissions={pendingSendsHere}
                   accounts={accounts}
-                  onOpenDraft={setComposer}
+                  onOpenDraft={reopenDraft}
                   notify={notify}
                 />
                 {!!pendingSendsHere.length && !!draftItems.length && (
@@ -2626,6 +2700,9 @@ export function App() {
                   held={heldSends.held}
                   accounts={accounts}
                   selected={draftSelected}
+                  focused={focused}
+                  editing={!!composer || openingDraft}
+                  onFocus={setFocused}
                   onOpen={(item) => void openDraft(item)}
                   onSelect={toggleDraft}
                   onDelete={discardDrafts}
@@ -2665,7 +2742,7 @@ export function App() {
               </div>
             ) : !conversations.length && mail.isLoading ? (
               <ConversationListSkeleton />
-            ) : !conversations.length ? (
+            ) : !conversations.length && !moreConversations ? (
               <EmptyState
                 {...emptyListState(view, {
                   searching: !!route.q || hasSearchFilters,
@@ -2714,12 +2791,14 @@ export function App() {
                 busy={busy}
                 remoteImages={settings.remoteImages}
                 view={view}
-                hasNextPage={!!mail.hasNextPage}
+                hasNextPage={moreConversations}
                 isFetchingNextPage={mail.isFetchingNextPage}
                 listRef={listRef}
                 handleRef={listHandle}
                 offsets={offsets}
-                onFetchNextPage={() => void mail.fetchNextPage()}
+                onFetchNextPage={() => {
+                  if (!mail.isFetching) void mail.fetchNextPage()
+                }}
                 onOpen={openChosen}
                 onFocus={setFocused}
                 onSelect={toggle}

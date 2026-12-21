@@ -33,6 +33,7 @@ describe('the privacy page’s wording against the source it describes', () => {
     expect(defaultSettings.remoteImages).toBe(true)
     expect(page).toContain('On by default')
     expect(page).toContain('Load remote images')
+    expect(page).toContain('Load images for one open message')
     // Neither file that makes these requests names such a header. A reminder only: it would
     // not notice one set through a variable.
     for (const file of ['public-fetch.ts', 'remote-image.ts'])

@@ -1,4 +1,18 @@
 import type { Account, Draft, Mailbox, View } from '@inlark/core'
+import type { RouteSearch } from './main'
+
+/** Folder and thread IDs are only meaningful inside the account that supplied them. */
+export function validMailRoute(
+  route: RouteSearch,
+  accounts: readonly Pick<Account, 'id'>[],
+): RouteSearch {
+  const { account, folder, thread, threadAccount, ...rest } = route
+  return {
+    ...rest,
+    ...(accounts.some((a) => a.id === account) ? { account, folder } : {}),
+    ...(thread && accounts.some((a) => a.id === threadAccount) ? { thread, threadAccount } : {}),
+  }
+}
 
 /** Where the list is looking: a view, optionally narrowed to one account or one of its folders. */
 export interface MailLocation {

@@ -1,9 +1,63 @@
 import { describe, expect, it } from 'vitest'
-import { previewText } from '../packages/imap/src/convert'
+import {
+  attachmentsOf,
+  hasAttachment,
+  previewText,
+  textParts,
+  toNewMessage,
+} from '../packages/imap/src/convert'
+
+describe('IMAP attachments', () => {
+  const body = { part: '1', type: 'text/plain' }
+  const embedded = { part: '2', type: 'text/html' }
+  const original = {
+    part: '2',
+    type: 'message/rfc822',
+    parameters: { name: 'original.eml' },
+    size: 1250,
+    childNodes: [embedded],
+  }
+
+  it.each(['attachment', undefined])(
+    'keeps the original message as a file, out of the outer body (disposition: %s)',
+    (disposition) => {
+      const bodyStructure = {
+        type: 'multipart/mixed',
+        childNodes: [body, { ...original, disposition }],
+      }
+      const message = toNewMessage(
+        { uid: 3, bodyStructure },
+        { mailboxId: 'inbox', uidValidity: '1' },
+      )
+      expect(message.hasAttachment).toBe(true)
+      expect(attachmentsOf({ ...message, id: 'm', threadId: 't' })).toMatchObject([
+        { blobId: 'm/2', type: 'message/rfc822', name: 'original.eml', size: 1250 },
+      ])
+      expect(textParts(bodyStructure)).toEqual({ text: body })
+    },
+  )
+
+  it('still reads text from a message explicitly forwarded inline', () => {
+    expect(textParts({ ...original, disposition: 'inline' })).toEqual({ html: embedded })
+  })
+
+  it('only treats images with a Content-ID as embedded content', () => {
+    const image = { type: 'image/png', id: '<logo@example.test>' }
+    expect(hasAttachment(image)).toBe(false)
+    expect(hasAttachment({ ...image, disposition: 'inline' })).toBe(false)
+    expect(hasAttachment({ ...image, disposition: 'attachment' })).toBe(true)
+    expect(
+      hasAttachment({ type: 'application/pdf', id: '<file@example.test>', disposition: 'inline' }),
+    ).toBe(true)
+  })
+})
 
 describe('IMAP previews', () => {
   it('excludes armored encrypted content from previews and the metadata index', () => {
     expect(previewText('-----BEGIN PGP MESSAGE-----\r\n\r\nEncrypted packet bytes')).toBe('')
+    expect(previewText('<p>&#45;----BEGIN PGP MESSAGE-----</p>Encrypted packet bytes', true)).toBe(
+      '',
+    )
   })
   it('normalizes whitespace and leaves quoted reply lines out', () => {
     expect(previewText(' Hello\tthere\r\n  > Old reply\n\nNew text ')).toBe('Hello there New text')
@@ -19,6 +73,19 @@ describe('IMAP previews', () => {
         true,
       ),
     ).toBe("Hello there & <world> ' ' \" Bye")
+  })
+
+  it('reads numeric characters and decodes HTML only once', () => {
+    expect(previewText('It&#8217;s&#160;ready &#x1F331; &amp;lt; &#38;gt;', true)).toBe(
+      'It’s ready 🌱 &lt; &gt;',
+    )
+    expect(previewText('too large &#99999999; or invalid &#xD800;', true)).toBe(
+      'too large &#99999999; or invalid &#xD800;',
+    )
+  })
+
+  it('keeps content after whitespace in a closing head tag', () => {
+    expect(previewText('<head>Hidden</head >Visible', true)).toBe('Visible')
   })
 
   it.each(['style', 'script', 'head'])('omits an unterminated %s block', (tag) => {

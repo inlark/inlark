@@ -100,7 +100,11 @@ export class EncryptionService {
   private epoch = 0
   private locking = false
   private hintsAt = new Map<string, number>()
-  readonly attachments = new Map<string, { accountId: string; content: Uint8Array }>()
+  private attachmentIds = new Map<string, string>()
+  readonly attachments = new Map<
+    string,
+    { accountId: string; encrypted: boolean; content: Uint8Array }
+  >()
   constructor(
     private store: JsonStore,
     private factory?: () => CryptoTransport,
@@ -164,6 +168,15 @@ export class EncryptionService {
       }
       return this.status()
     })
+  clearAttachments(accountId?: string) {
+    for (const [key, id] of this.attachmentIds) {
+      const attachment = this.attachments.get(id)!
+      if (accountId !== undefined && attachment.accountId !== accountId) continue
+      attachment.content.fill(0)
+      this.attachments.delete(id)
+      this.attachmentIds.delete(key)
+    }
+  }
   async lock() {
     await this.queue
     this.locking = true
@@ -172,8 +185,7 @@ export class EncryptionService {
       await this.transport?.close()
       this.transport = undefined
       await this.vault.lock()
-      for (const a of this.attachments.values()) a.content.fill(0)
-      this.attachments.clear()
+      this.clearAttachments()
     } finally {
       this.locking = false
     }
@@ -809,9 +821,19 @@ export class EncryptionService {
         fingerprint = signatures.find((s) => s.valid)?.fingerprint
       const sender = message.from.length === 1 ? canonicalEmail(message.from[0].email) : '',
         trusted = this.state.keys.find((k) => k.email === sender && k.fingerprint === fingerprint)
-      const attachments = parsed.attachments.map((a) => {
-        const blobId = 'decrypted:' + randomUUID()
-        this.attachments.set(blobId, { accountId: message.accountId, content: a.content })
+      const attachments = parsed.attachments.map((a, index) => {
+        // Prefetches and refetches of the same raw message share one in-memory copy.
+        const key = JSON.stringify([message.accountId, message.id, safe.protectedRevision, index])
+        let blobId = this.attachmentIds.get(key)
+        if (!blobId) {
+          blobId = 'decrypted:' + randomUUID()
+          this.attachmentIds.set(key, blobId)
+          this.attachments.set(blobId, {
+            accountId: message.accountId,
+            encrypted: kind === 'encrypted',
+            content: a.content,
+          })
+        }
         const { content: _, ...rest } = a
         return { ...rest, blobId }
       })

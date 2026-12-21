@@ -1,3 +1,5 @@
+import type { MutationResult } from '@inlark/core'
+
 export type ToastTone = 'error' | 'info' | 'progress'
 
 export interface ToastInput {
@@ -6,6 +8,8 @@ export interface ToastInput {
   tone?: ToastTone
   /** Undoes a server change through the service. */
   undoId?: string
+  /** Original message count for a partially reversible batch. */
+  undoTotal?: number
   /** Undoes a change the client has not committed yet. */
   onUndo?: () => void
   /** One more thing the toast offers, shown before Undo. */
@@ -39,6 +43,13 @@ export interface ToastPresenter {
 }
 
 export const canUndo = (toast: ToastInput) => !!toast.undoId || !!toast.onUndo
+
+export function undoOutcome(result: MutationResult, total?: number): ToastInput {
+  const error = result.failures[0]
+  if (!total) return error ? { text: error, tone: 'error' } : { text: 'Undone.' }
+  const text = `Restored ${result.changed.toLocaleString()} of ${total.toLocaleString()} messages.`
+  return error ? { text: text + ' ' + error, tone: 'error' } : { text }
+}
 
 export const toastDuration = (toast: ToastInput) =>
   toast.tone === 'progress' || toast.sticky

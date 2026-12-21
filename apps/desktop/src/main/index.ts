@@ -14,7 +14,7 @@ import {
   shell,
 } from 'electron'
 import { homedir } from 'node:os'
-import { StartupManager, startInTray, startupArgument } from './startup'
+import { StartupManager, mailtoArgument, startInTray, startupArgument } from './startup'
 import { requestBackground } from './startup-portal'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
@@ -55,7 +55,8 @@ let unreadCount = 0,
 // Keep the current window's mode while a saved preference waits for the next restart.
 let windowUsesSystemTitleBar = false
 let restartQueued = false
-let hideInitialWindow = false
+let initializing = true
+let showOnLaunch = false
 let startupReady: Promise<void> = Promise.resolve()
 let startup: StartupManager
 let service: MailService
@@ -91,7 +92,10 @@ function send(event: AppEvent) {
   }
 }
 function show() {
-  hideInitialWindow = false
+  showOnLaunch = true
+  // macOS can deliver an open-url before ready, and another instance can open
+  // while the service is loading. Let startup create the one window for both.
+  if (initializing) return
   if (!window) createWindow()
   window?.show()
   window?.focus()
@@ -149,7 +153,7 @@ function createWindow() {
     },
   })
   window.on('ready-to-show', () => {
-    if (!smoke && !hideInitialWindow) window?.show()
+    if (!smoke && showOnLaunch) window?.show()
   })
   window.on('close', (event) => {
     if (!quitting && service?.settings.closeToTray && tray) {
@@ -216,16 +220,13 @@ function trayImage(unread = false) {
     join(here, unread ? '../../resources/tray-unread.png' : '../../resources/tray.png'),
   )
 }
-function mailtoFromArgs(args: string[]) {
-  const url = args.find((a) => a.startsWith('mailto:'))
-  if (url) send({ type: 'mailto', url })
-}
 const lock = app.requestSingleInstanceLock()
 if (!lock) app.quit()
 else {
   app.on('second-instance', (_event, args) => {
-    if (!args.includes(startupArgument) || args.some((arg) => /^mailto:/i.test(arg))) show()
-    mailtoFromArgs(args)
+    const url = mailtoArgument(args)
+    if (url) send({ type: 'mailto', url })
+    else if (!args.includes(startupArgument)) show()
   })
   app.on('open-url', (event, url) => {
     event.preventDefault()
@@ -431,12 +432,15 @@ else {
       } catch {
         tray = null
       }
-      hideInitialWindow = startInTray({
+      const mailto = mailtoArgument(process.argv)
+      showOnLaunch ||= !startInTray({
         automatic: startup.wasOpenedAtLogin(process.argv),
         startMinimized: startup.startMinimized,
         trayAvailable: tray !== null,
-        hasMailto: process.argv.some((arg) => /^mailto:/i.test(arg)),
+        hasMailto: !!mailto,
       })
+      if (mailto) pendingEvents.push({ type: 'mailto', url: mailto })
+      initializing = false
       createWindow()
       // Let the window appear before any first-run consent dialog. Development, demo,
       // and smoke runs never register with the host OS.
@@ -448,10 +452,8 @@ else {
       powerMonitor.on('resume', () => void service.refresh())
       if (!demo && !smoke) updates.start()
       app.on('activate', () => {
-        if (!hideInitialWindow || rendererReady) show()
+        if (showOnLaunch || rendererReady) show()
       })
-      mailtoFromArgs(process.argv)
-      // The packaged desktop entry lets the user choose inlark as their mailto handler.
     })
     .catch((error) => {
       // Avoid dumping potentially private protocol data into application logs.

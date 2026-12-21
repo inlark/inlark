@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ToastStack,
   toastDuration,
+  undoOutcome,
   type LiveToast,
   type ToastControls,
 } from '../apps/desktop/src/renderer/src/toast-stack'
@@ -26,6 +27,16 @@ function setup() {
 }
 
 describe('toast stack', () => {
+  it('reports the actual number restored in mixed batches, including subsequent failures', () => {
+    expect(undoOutcome({ changed: 2, failures: [] }, 3)).toEqual({
+      text: 'Restored 2 of 3 messages.',
+    })
+    expect(undoOutcome({ changed: 1, failures: ['One message changed.'] }, 3)).toEqual({
+      text: 'Restored 1 of 3 messages. One message changed.',
+      tone: 'error',
+    })
+    expect(undoOutcome({ changed: 1, failures: [] })).toEqual({ text: 'Undone.' })
+  })
   it('keeps every toast on screen instead of replacing the last one', () => {
     const { stack, screen } = setup()
     stack.show({ text: 'Archived', undoId: 'a' })

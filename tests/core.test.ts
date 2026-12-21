@@ -7,6 +7,7 @@ import {
   mergePages,
   replyRecipients,
   replyTarget,
+  editableAddress,
   parseAddresses,
   mailtoDraft,
   draftSchema,
@@ -57,6 +58,15 @@ export const draft = (overrides: Partial<Draft> = {}): Draft => ({
   ...overrides,
 })
 describe('mail domain', () => {
+  it('rejects locked draft placeholders at every write boundary', () => {
+    const editable = draft({ encryption: 'encrypt' })
+    for (const method of ['saveDraft', 'syncDraft', 'send', 'holdSend'] as const) {
+      expect(ipcSchemas[method].safeParse([editable]).success, method).toBe(true)
+      expect(ipcSchemas[method].safeParse([{ ...editable, locked: true }]).success, method).toBe(
+        false,
+      )
+    }
+  })
   it('waits for complete recipients before requesting encryption readiness', () => {
     for (const email of [
       'paul',
@@ -157,6 +167,89 @@ describe('mail domain', () => {
     expect(page.items.map((c) => c.id)).toEqual(['a1', 'b1'])
     expect(page.next).toEqual({ a: 1, b: 1 })
   })
+  it('consumes a prefix of each provider page when timestamps tie', () => {
+    const newer = conversationFromMessages('a', 'first', [
+      message({ accountId: 'a', receivedAt: '2026-09-23T11:00:00Z' }),
+    ])
+    const tied = ['z', 'a'].map((id) =>
+      conversationFromMessages('b', id, [message({ accountId: 'b', threadId: id })]),
+    )
+    const page = mergePages(
+      [
+        { accountId: 'a', position: 0, page: { items: [newer], total: 1 } },
+        { accountId: 'b', position: 0, page: { items: tied, total: 2 } },
+      ],
+      2,
+    )
+    expect(page.items.map((c) => c.id)).toEqual(['first', 'z'])
+    expect(tied.slice(page.next!.b).map((c) => c.id)).toEqual(['a'])
+  })
+  it('advances past missing rows when the whole provider page has been consumed', () => {
+    const item = conversationFromMessages('a', 'one', [message({ accountId: 'a' })])
+    const page = mergePages(
+      [{ accountId: 'a', position: 5, page: { items: [item], total: 10, next: 7 } }],
+      2,
+    )
+    expect(page.next).toEqual({ a: 7 })
+  })
+  it('advances a vanished page before ranking other accounts against its unseen mail', () => {
+    const item = conversationFromMessages('a', 'one', [message({ accountId: 'a' })])
+    const page = mergePages(
+      [
+        { accountId: 'a', position: 5, page: { items: [item], total: 6 } },
+        { accountId: 'b', position: 0, page: { items: [], total: 10, next: 2 } },
+      ],
+      2,
+    )
+    expect(page.items).toEqual([])
+    expect(page.next).toEqual({ a: 5, b: 2 })
+  })
+  it('waits for a capped provider before appending older mail from another account', () => {
+    const at = (accountId: string, hour: string) =>
+      conversationFromMessages(accountId, hour, [
+        message({ accountId, receivedAt: '2026-09-23T' + hour + ':00:00Z' }),
+      ])
+    const a = [at('a', '11'), at('a', '10')]
+    const b = [at('b', '12'), at('b', '09')]
+    const load = (cursor: Record<string, number> = { a: 0, b: 0 }) =>
+      mergePages(
+        [
+          {
+            accountId: 'a',
+            position: cursor.a,
+            page: {
+              items: a.slice(cursor.a, cursor.a + 1),
+              total: 2,
+              next: cursor.a ? undefined : 1,
+            },
+          },
+          { accountId: 'b', position: cursor.b, page: { items: b.slice(cursor.b), total: 2 } },
+        ],
+        3,
+      )
+    const first = load()
+    expect(first.next).toEqual({ a: 1, b: 1 })
+    const second = load(first.next)
+    expect([...first.items, ...second.items].map((c) => c.id)).toEqual(['12', '11', '10', '09'])
+    expect(second.next).toBeUndefined()
+  })
+  it('compares instants across timestamp formats and keeps provider order on exact ties', () => {
+    const at = (accountId: string, id: string, fraction: string) =>
+      conversationFromMessages(accountId, id, [
+        message({ accountId, receivedAt: '2026-09-23T10:00:00' + fraction + 'Z' }),
+      ])
+    const a = [at('a', 'newest', '.500'), at('a', 'tie-1', '.000'), at('a', 'tie-2', '')]
+    const b = [at('b', 'tie-3', '')]
+    const page = mergePages(
+      [
+        { accountId: 'a', position: 0, page: { items: a, total: 3 } },
+        { accountId: 'b', position: 0, page: { items: b, total: 1 } },
+      ],
+      2,
+    )
+    expect(page.items.map((c) => c.id)).toEqual(['newest', 'tie-1'])
+    expect(page.next).toEqual({ a: 2, b: 0 })
+  })
   it('derives unread/starred state from the entire conversation', () => {
     const c = conversationFromMessages('a', 't', [
       message({ keywords: { $seen: true }, receivedAt: '2026-09-23T12:00:00Z' }),
@@ -180,10 +273,39 @@ describe('mail domain', () => {
         { id: 'main', accountId: 'account', name: 'Me', email: 'me@example.com' },
         { id: 'alias', accountId: 'account', name: 'Me', email: 'alias@example.com' },
       ],
-      true,
+      'replyAll',
     )
     expect(result.identity?.id).toBe('alias')
     expect(result.cc.map((a) => a.email)).toEqual(['colleague@example.com'])
+  })
+  it('keeps the original sending alias on replies to sent mail, but not forwards', () => {
+    const main = { accountId: 'account', id: 'main', name: 'Me', email: 'me@example.com' }
+    const alias = { ...main, id: 'alias', email: 'sales@example.com' }
+    const sent = message({
+      from: [{ name: 'Me', email: 'Sales@example.com' }],
+      to: [{ name: 'Friend', email: 'friend@example.com' }],
+      mailboxIds: { sent: true },
+    })
+    for (const kind of ['reply', 'replyAll'] as const) {
+      const recipients = replyRecipients(sent, [main, alias], kind)
+      expect(recipients.identity).toBe(alias)
+      expect(recipients.to).toEqual(sent.to)
+      expect(recipients.cc).toEqual([])
+    }
+    expect(replyRecipients(sent, [main, alias], 'forward').identity).toBe(main)
+    expect(replyRecipients(sent, [main], 'reply').identity).toBe(main)
+    const copied = { ...sent, cc: [main] }
+    expect(replyRecipients(copied, [main, alias], 'reply').identity).toBe(main)
+  })
+  it('uses each reply address only once across Reply-To, To and Cc', () => {
+    const me = { accountId: 'account', id: 'main', name: 'Me', email: 'me@example.com' }
+    const first = { name: 'Maya', email: 'maya@example.com' }
+    const duplicate = { name: '', email: 'Maya@example.com' }
+    const received = message({ replyTo: [first, duplicate], cc: [duplicate] })
+    const sent = message({ from: [me], to: [first, duplicate], cc: [duplicate] })
+    for (const original of [received, sent]) {
+      expect(replyRecipients(original, [me], 'replyAll')).toMatchObject({ to: [first], cc: [] })
+    }
   })
   it('parses quoted recipient names and mailto fields', () => {
     expect(parseAddresses('"Chen, Maya" <maya@example.com>; alex@example.com')).toEqual([
@@ -193,6 +315,15 @@ describe('mail domain', () => {
     expect(
       mailtoDraft('mailto:a@example.com?subject=Hello%20world&body=Line%201%0ALine%202').text,
     ).toBe('Line 1\nLine 2')
+  })
+  it('keeps recipient chips intact when editing display names with punctuation', () => {
+    const addresses = [
+      { name: 'Chen, Maya', email: 'maya@example.com' },
+      { name: 'Robin "Bob"; <Support> \\ EU', email: 'robin@example.com' },
+      { name: 'Mia', email: 'mia@example.com' },
+      { name: '', email: 'alex@example.com' },
+    ]
+    expect(parseAddresses(addresses.map(editableAddress).join('; '))).toEqual(addresses)
   })
   it('autosaves incomplete addresses but disallows sending them', () => {
     const incomplete = draft({ to: [{ name: '', email: 'typing@' }] })

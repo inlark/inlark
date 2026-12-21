@@ -291,6 +291,16 @@ describe('IMAP sending', () => {
     await expect(stat(join(directory, 'outgoing', draftId + '.eml'))).rejects.toThrow()
     expect(await service.submissions()).toEqual([])
   })
+  it('sends a forwarded inline image as an attachment when its content ID was removed', async () => {
+    vi.spyOn(ImapProvider.prototype, 'download').mockResolvedValue(Buffer.from('picture'))
+    const [image] = await service.stageRemoteAttachments(accountId, [
+      { name: 'image.png', type: 'image/png', size: 7, blobId: 'original', cid: 'picture' },
+    ])
+    await service.send({ ...draft, attachments: [{ ...image, cid: undefined }] })
+    const mime = Buffer.from(submit.mock.calls[0][2]).toString()
+    expect(mime).toContain('Content-Disposition: attachment')
+    expect(mime).not.toContain('Content-ID: <picture>')
+  })
   it('records acceptance before filing, and a filing failure only retries filing', async () => {
     server.hooks.set('APPEND:before', () => {
       throw new ProviderError('command', 'Over quota')
@@ -340,6 +350,28 @@ describe('IMAP sending', () => {
       status: 'local',
     })
     expect(recovery.id).not.toBe(draftId)
+    expect(await service.submissions()).toEqual([])
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+  it('keeps retrying a failed Sent copy after recovering refused recipients', async () => {
+    submit.mockResolvedValueOnce({
+      accepted: ['alex@example.org'],
+      rejected: [{ email: 'sam@example.org', reason: '550 No such user' }],
+    })
+    server.hooks.set('APPEND:before', () => {
+      throw new ProviderError('command', 'Over quota')
+    })
+    await expect(service.send(draft)).resolves.toMatchObject({
+      status: 'partial',
+      sentCopy: 'pending',
+    })
+    await service.recoverRejected(draftId)
+    await expect(service.recoverRejected(draftId)).rejects.toThrow('no refused recipients')
+    expect(await service.submissions()).toMatchObject([
+      { draftId, state: 'sent', sentCopy: 'failed' },
+    ])
+    await service.refresh()
+    expect(server.box('Sent').messages).toHaveLength(1)
     expect(await service.submissions()).toEqual([])
     expect(submit).toHaveBeenCalledTimes(1)
   })

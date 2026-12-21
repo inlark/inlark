@@ -196,6 +196,44 @@ it('separates encryption, signature validity and confirmed sender identity, incl
   expect(unverified.text).toContain('fixture')
   await withoutSigner.lock()
 })
+it('allows attachments from signed, unencrypted mail without unlocking a vault, only in the owning account', async () => {
+  const main = new MailService(store, () => {}, { crypto: factory })
+  await main.init()
+  try {
+    expect(main.encryption.vault.unlocked).toBe(false)
+    const signed = await main.encryption.read(message, await file('signed.eml'))
+    const [attachment] = signed.attachments!
+    const path = join(directory, 'saved.txt')
+    vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: false, filePath: path })
+    await main.attachment(message.accountId, attachment, false)
+    expect(await readFile(path, 'utf8')).toBe('Secret fixture attachment.')
+    await expect(main.stageRemoteAttachments('different-account', [attachment])).rejects.toThrow()
+    await main.unlockEncryption('vault-password')
+    const encrypted = await main.encryption.read(message, await file('encrypted-signed.eml'))
+    await main.lockEncryption()
+    await expect(
+      main.stageRemoteAttachments(message.accountId, encrypted.attachments!),
+    ).rejects.toThrow()
+  } finally {
+    main.dispose()
+  }
+})
+it('retains a single attachment per open revision and revokes its handle when the account is cleared', async () => {
+  const raw = await file('encrypted-signed.eml')
+  const first = await service.read(message, raw)
+  const id = first.attachments![0].blobId
+  const again = await service.read(message, raw)
+  expect(again.attachments![0].blobId).toBe(id)
+  expect(service.attachments.size).toBe(1)
+  const other = await service.read({ ...message, accountId: 'other' }, raw)
+  expect(other.attachments![0].blobId).not.toBe(id)
+  const bytes = service.attachments.get(id)!.content
+  service.clearAttachments(message.accountId)
+  expect(bytes.every((byte) => byte === 0)).toBe(true)
+  expect([...service.attachments.keys()]).toEqual([other.attachments![0].blobId])
+  const reopened = await service.read(message, raw)
+  expect(reopened.attachments![0].blobId).not.toBe(id)
+})
 it('locks decrypted attachments and views, and never exposes content on locked or missing-key reads', async () => {
   const read = await service.read(message, await file('encrypted-signed.eml'))
   expect(service.attachments.size).toBeGreaterThan(0)

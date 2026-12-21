@@ -887,7 +887,10 @@ const unfileDraft = (draft: Draft | undefined) => {
 }
 // One reply waits unsent in Maya's conversation, to show how a draft reads in a thread.
 if (!welcome) {
-  const original = message(0, 2)
+  const original = message(
+    0,
+    catalog.findIndex(([, email]) => email === 'maya.chen@gmail.com'),
+  )
   const sender = original.from[0]
   const reply =
     'Agreed, the quieter direction is the one. I’ll tidy up the explorations and send them over on Thursday.'
@@ -911,6 +914,8 @@ if (!welcome) {
       original.html +
       '</blockquote>',
     text: 'Hi Maya,\n\n' + reply + '\n\nPaul\n\n' + attribution + '\n> ' + original.preview,
+    encryption: 'encrypt',
+    encryptionRequired: true,
     attachments: [],
     updatedAt: new Date(referenceTime.getTime() - 20 * 60_000).toISOString(),
     status: 'synced',

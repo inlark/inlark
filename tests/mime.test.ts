@@ -178,11 +178,14 @@ describe('Text in legacy charsets', () => {
     expect(parsed.text).toContain('l’ordre de service dont ' + french)
   })
 
-  it('reads Latin-1 text that declares no charset, or claims UTF-8 or ASCII', async () => {
+  it('reads Latin-1 text with absent, placeholder, UTF-8 or ASCII charset labels', async () => {
     for (const type of [
       'text/plain',
       'text/plain; charset=utf-8',
       'text/plain; charset="us-ascii"',
+      'text/plain; charset=unknown-8bit',
+      'text/plain; charset=x-unknown',
+      'text/plain; charset="UNKNOWN"',
     ])
       for (const encoding of ['8bit', 'quoted-printable', 'base64']) {
         const body =

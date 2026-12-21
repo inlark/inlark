@@ -1,7 +1,9 @@
 import { cn } from '@inlark/ui'
+import { useLayoutEffect, useRef } from 'react'
 import { FileText, Trash2, X } from '@inlark/ui/icons'
 import { Checkbox, IconButton } from '@inlark/ui'
-import type { Account, Draft, HeldSend, Message } from '@inlark/core'
+import type { Account, DesktopMailAPI, Draft, HeldSend, Message } from '@inlark/core'
+import { stepIndex } from './selection'
 import { shortDate } from './mail-date'
 import { AccountMark } from './AccountMark'
 import { useShortcutText } from './shortcuts'
@@ -12,10 +14,46 @@ export type DraftItem =
 
 /**
  * A send whose delivery is unconfirmed must be resolved before its draft can go, and a message
- * waiting to be sent is undone from its notification instead.
+ * waiting to be sent is undone from its notification instead. A protected draft needs its keys
+ * before the local copy can be deleted.
  */
 export const deletable = (item: DraftItem) =>
-  item.kind === 'server' || !['uncertain', 'sending'].includes(item.draft.status)
+  item.kind === 'server'
+    ? item.message.security?.state !== 'locked'
+    : !item.draft.locked && !['uncertain', 'sending', 'sent'].includes(item.draft.status)
+
+/** Navigation follows the visible drafts, which needn't be one per conversation. */
+export function draftAtOffset(
+  items: readonly DraftItem[],
+  focused: string,
+  delta: number,
+): DraftItem | undefined {
+  const index = items.findIndex((item) => item.key === focused)
+  return items[stepIndex(items.length, index, delta)]
+}
+
+/** A locked local draft has no body or attachments. Only the copy loaded after unlock is editable. */
+export async function draftForEditor(
+  item: DraftItem,
+  api: Pick<DesktopMailAPI, 'drafts' | 'resumeDraft'>,
+  unlock: () => Promise<boolean>,
+): Promise<Draft | undefined> {
+  if (item.kind === 'server' && item.message.security?.state === 'locked' && !(await unlock()))
+    return
+  const draft =
+    item.kind === 'local'
+      ? item.draft
+      : await api.resumeDraft(item.message.accountId, item.message.id)
+  if (draft.status === 'sent') throw new Error('This message is no longer a draft.')
+  if (!draft.locked) return draft
+  if (!(await unlock())) return
+  const restored = (await api.drafts()).find(
+    (d) => d.id === draft.id && d.accountId === draft.accountId,
+  )
+  if (!restored || restored.locked || restored.status === 'sent')
+    throw new Error('This protected draft could not be opened.')
+  return restored
+}
 
 const sendingLabel = (send?: HeldSend) =>
   send ? (
@@ -31,6 +69,9 @@ export function DraftRows({
   held,
   accounts,
   selected,
+  focused,
+  editing,
+  onFocus,
   onOpen,
   onSelect,
   onDelete,
@@ -40,18 +81,32 @@ export function DraftRows({
   held: HeldSend[]
   accounts: Account[]
   selected: ReadonlySet<string>
+  focused: string
+  editing: boolean
+  onFocus: (key: string) => void
   onOpen: (item: DraftItem) => void
   onSelect: (key: string, range: boolean) => void
   onDelete: (keys: string[]) => void
 }) {
   const keys = useShortcutText()
+  const focusedButton = useRef<HTMLButtonElement>(null)
+  const selecting = selected.size > 0
+  useLayoutEffect(() => {
+    const button = focusedButton.current
+    if (!button || editing) return
+    // Leave the checkbox and delete button accessible by Tab. When the selection bar appears,
+    // scroll the current row clear of it even if focus hasn't moved.
+    if (!button.parentElement?.contains(document.activeElement))
+      button.focus({ preventScroll: true })
+    button.scrollIntoView({ block: 'nearest' })
+  }, [focused, selecting, editing])
   return (
     <div
       className={cn(
-        'draft-rows [&:has(.selected)]:pb-22',
+        'draft-rows',
         '[&.selecting_.draft-selector:not(:has([data-disabled]))_.checkbox]:opacity-100',
         '[&.selecting_.draft-selector:not(:has([data-disabled]))>svg]:opacity-0',
-        selected.size && 'selecting',
+        selecting && 'selecting pb-24 [&_.draft-open]:scroll-mb-24',
       )}
     >
       {items.map((item) => {
@@ -71,13 +126,17 @@ export function DraftRows({
           <div
             className={cn(
               'draft-row flex items-center gap-4 border-b border-border px-(--mail-gutter) text-secondary @max-[900px]/mail:gap-3',
-              'hover:bg-hover focus-within:bg-hover [&.selected]:bg-selected',
+              'hover:bg-hover focus-within:bg-hover',
               '[&:hover_.draft-selector:not(:has([data-disabled]))_.checkbox]:opacity-100',
               '[&:hover_.draft-selector:not(:has([data-disabled]))>svg]:opacity-0',
               '[&:hover_.draft-actions]:opacity-100 [&:focus-within_.draft-actions]:opacity-100',
+              (selected.has(item.key) || focused === item.key) &&
+                'bg-selected hover:bg-selected focus-within:bg-selected',
               selected.has(item.key) && 'selected',
+              focused === item.key && 'focused shadow-[inset_2px_0_var(--accent)]',
             )}
             key={item.key}
+            onFocus={() => onFocus(item.key)}
           >
             <span
               className={cn(
@@ -94,7 +153,8 @@ export function DraftRows({
               />
             </span>
             <button
-              className="draft-open flex min-w-0 flex-1 items-center gap-4 py-3 text-left focus-visible:-outline-offset-2 @max-[900px]/mail:gap-3"
+              ref={focused === item.key ? focusedButton : undefined}
+              className="draft-open flex min-w-0 flex-1 items-center gap-4 py-3 text-left focus-visible:outline-transparent focus-visible:-outline-offset-2 @max-[900px]/mail:gap-3"
               onClick={() => onOpen(item)}
             >
               <span className="min-w-0 flex-1">
@@ -123,9 +183,11 @@ export function DraftRows({
                   ? 'Server draft'
                   : item.draft.status === 'uncertain'
                     ? 'Delivery unconfirmed'
-                    : item.draft.status === 'sending'
-                      ? sendingLabel(held.find((h) => h.draftId === item.draft.id))
-                      : 'Saved draft'}
+                    : item.draft.locked
+                      ? 'Locked draft'
+                      : item.draft.status === 'sending'
+                        ? sendingLabel(held.find((h) => h.draftId === item.draft.id))
+                        : 'Saved draft'}
               </small>
               {account && (
                 <AccountMark

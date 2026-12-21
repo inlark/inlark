@@ -30,8 +30,8 @@ JMAP and IMAP, Linux, Windows and macOS. No hosted service, no subscription, no 
 If you run your own mail server, or just have a few accounts at small providers, your choices are usually an email client that looks like it was designed for Windows XP, one that wants a monthly fee, or one that routes your mail through someone else's cloud. inlark is the fourth option: a calm, modern client that talks straight to your server and then gets out of the way.
 
 - **One inbox for every account.** Personal, work and the side project you swear you'll finish all land in one timeline, each marked with its account. Replies go out from the address the message was sent to, so you stop accidentally emailing your landlord from your work address.
-- **Your keyboard, first.** `J`/`K` to move, `E` to archive, `R` to reply, `/` to search, and `Ctrl K` for everything else. Every action works with a mouse, too.
-- **Undo for everything.** Archive, trash, move, star or mark as spam, then press `Z`. It works even if another client changed the mailbox in between.
+- **Your keyboard, first.** In your inbox and Drafts, use `J`/`K` to move, `X` to select and `Enter` to open. Use `E` to archive, `R` to reply, `/` to search and `Ctrl K` for everything else.
+- **Undo with `Z`.** Undo an archive, move, star or spam action. If inlark can verify only some messages after a move, it tells you how many it can restore. Undo leaves messages alone if another client already changed the same fields.
 - **Search that goes all the way back.** Searches run on your server across every folder and every year, narrowed by sender, recipient, subject, date or attachment.
 - **Big mailboxes stay fast.** However long the unified inbox gets, it scrolls smoothly, because only the few dozen conversations on screen are ever drawn.
 - **Sending you can trust.** Drafts survive crashes. If a send's response gets lost on the way back, inlark marks the message **unconfirmed** and doesn't retry it on its own, so nobody gets your message twice.

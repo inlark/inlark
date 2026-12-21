@@ -3,6 +3,7 @@ import {
   accountColors,
   conversationFromMessages,
   draftFingerprint,
+  friendlyError,
   isDraft,
   parseUnsubscribe,
   plainTextHtml,
@@ -85,6 +86,7 @@ const ref = (resultOf: string, name: string, path: string) => ({ resultOf, name,
 /** Method errors after which a combined request is repeated as smaller, separate ones. */
 const splitCodes = ['requestTooLarge', 'invalidResultReference']
 const mustSplit = (error: unknown) => error instanceof JmapError && splitCodes.includes(error.code)
+const isSubmissionId = (id: unknown) => typeof id === 'string' && id.length > 0
 const pgpArmor = /-----BEGIN PGP (?:SIGNED )?MESSAGE-----/
 /** Seconds to pause after a 429, from Retry-After or else the RateLimit header's reset. */
 function pauseSeconds(headers: Headers): number {
@@ -324,8 +326,9 @@ function asMessage(account: Account, raw: Json, bodies: boolean): Message {
     result.html = bodyValue(raw, 'text/html')
     result.text = bodyValue(raw, 'text/plain')
     const attachments = new Map<string, Attachment>()
-    const visit = (part: Json) => {
-      if (part.blobId && (part.disposition === 'attachment' || part.cid || part.name))
+    const visit = (part: Json, listed = false) => {
+      const identified = part.disposition === 'attachment' || part.cid || part.name
+      if (part.blobId && (identified || (listed && !attachments.has(part.blobId))))
         attachments.set(part.blobId, {
           blobId: part.blobId,
           name: part.name || 'attachment',
@@ -337,7 +340,7 @@ function asMessage(account: Account, raw: Json, bodies: boolean): Message {
       for (const child of part.subParts || []) visit(child)
     }
     if (raw.bodyStructure) visit(raw.bodyStructure)
-    for (const part of raw.attachments || []) visit(part)
+    for (const part of raw.attachments || []) visit(part, true)
     result.attachments = [...attachments.values()]
     result.unsubscribe = parseUnsubscribe(
       raw['header:List-Unsubscribe'],
@@ -615,11 +618,11 @@ export class JmapProvider implements MailProvider {
           methodCalls: calls,
         }),
       },
-      (response) => response.json() as Promise<Json>,
+      (response) => response.json().catch(() => null) as Promise<Json | null>,
       // Only requests that change nothing are repeated automatically.
       { retry: calls.every(([name]) => /\/(?:get|query|changes|queryChanges)$/.test(name)) },
     )
-    if (!Array.isArray(body.methodResponses))
+    if (!Array.isArray(body?.methodResponses))
       throw new JmapError('response', 'The server returned an invalid JMAP response.')
     for (const [method, result] of body.methodResponses as Call[])
       if (method === 'Email/set' && result.newState && result.accountId) {
@@ -857,9 +860,14 @@ export class JmapProvider implements MailProvider {
       )
     }
     const rowsById = new Map(found.map((raw) => [raw.id as string, raw]))
-    const messages: Message[] = result.ids.flatMap((id: string) =>
-      rowsById.has(id) ? [asMessage(account, rowsById.get(id)!, false)] : [],
-    )
+    const messages: Message[] = []
+    const positions: number[] = []
+    for (const [index, id] of result.ids.entries()) {
+      const row = rowsById.get(id)
+      if (!row) continue
+      messages.push(asMessage(account, row, false))
+      positions.push(position + index)
+    }
     const listed = new Set(messages.map((m) => m.id))
     const threadMessages = [
       ...messages,
@@ -879,14 +887,15 @@ export class JmapProvider implements MailProvider {
       if (detect) c.auth = listAuth(m, rowsById.get(m.id)!, detect)
       return c
     })
+    // The server can apply a smaller page limit than the one requested.
+    const count = result.ids.length
+    const end = position + count
+    const more = result.total != null ? end < result.total : count === (result.limit ?? limit)
     return {
       items,
-      total: result.total ?? position + result.ids.length,
-      next:
-        result.ids.length === limit &&
-        (result.total === undefined || position + limit < result.total)
-          ? position + result.ids.length
-          : undefined,
+      ...(items.length < count ? { positions } : {}),
+      total: result.total ?? end,
+      next: count > 0 && more ? end : undefined,
     }
   }
   async conversationMetadata(account: Account, threadIds: string[]): Promise<Message[]> {
@@ -963,39 +972,37 @@ export class JmapProvider implements MailProvider {
     const updates = Object.entries(changes)
       .map(([id, change]) => [id, jmapPatch(change)] as const)
       .filter(([, patch]) => Object.keys(patch).length)
-    for (const entries of batches(updates, this.capabilities.maxObjectsInSet)) {
-      const [result] = await this.call([
-        [
-          'Email/set',
-          {
-            accountId: account.remoteId,
-            ifInState: expectedState,
-            update: Object.fromEntries(entries),
-          },
-          's',
-        ],
-      ])
+    const size = this.capabilities.maxObjectsInSet
+    const operations = [
+      ...batches(updates, size).map((entries) => ({ update: Object.fromEntries(entries) })),
+      ...batches(destroy, size).map((ids) => ({ destroy: ids })),
+    ]
+    for (const operation of operations) {
+      let result: Json
+      try {
+        ;[result] = await this.call([
+          [
+            'Email/set',
+            { accountId: account.remoteId, ifInState: expectedState, ...operation },
+            's',
+          ],
+        ])
+      } catch (error) {
+        // Earlier batches already changed mail. Keep their IDs for the count and Undo.
+        if (!updated.length) throw error
+        failures.push(friendlyError(error))
+        break
+      }
       if (result.newState) {
         this.emailState.set(account.id, result.newState)
         expectedState = result.newState
       }
-      updated.push(...Object.keys(result.updated || {}))
-      failures.push(
-        ...Object.entries(result.notUpdated || {}).map(([id, e]) => id + ': ' + (e as Json).type),
-      )
-    }
-    for (const ids of batches(destroy, this.capabilities.maxObjectsInSet)) {
-      const [result] = await this.call([
-        ['Email/set', { accountId: account.remoteId, ifInState: expectedState, destroy: ids }, 's'],
-      ])
-      if (result.newState) {
-        this.emailState.set(account.id, result.newState)
-        expectedState = result.newState
-      }
-      updated.push(...(result.destroyed || []))
-      failures.push(
-        ...Object.entries(result.notDestroyed || {}).map(([id, e]) => id + ': ' + (e as Json).type),
-      )
+      updated.push(...Object.keys(result.updated || {}), ...(result.destroyed || []))
+      for (const [id, error] of Object.entries<Json>({
+        ...result.notUpdated,
+        ...result.notDestroyed,
+      }))
+        failures.push(id + ': ' + error.type)
     }
     return { updated, failures }
   }
@@ -1118,38 +1125,45 @@ export class JmapProvider implements MailProvider {
   }
   async encryptionHints(account: Account, email: string) {
     const mailboxes = await this.mailboxes(account)
-    const [, result] = await this.call([
-      [
-        'Email/query',
-        {
-          accountId: account.remoteId,
-          filter: jmapFilter({ view: 'all', from: email }, mailboxes),
-          sort: [{ property: 'receivedAt', isAscending: false }],
-          limit: Math.min(40, this.capabilities.maxObjectsInGet),
-        },
-        'hints',
-      ],
-      [
-        'Email/get',
-        {
-          accountId: account.remoteId,
-          '#ids': { resultOf: 'hints', name: 'Email/query', path: '/ids' },
-          properties: [
-            'id',
-            'threadId',
-            'from',
-            'to',
-            'cc',
-            'receivedAt',
-            'sentAt',
-            'keywords',
-            'mailboxIds',
-            'header:Autocrypt:all',
-          ],
-        },
-        'headers',
-      ],
-    ])
+    const accountId = account.remoteId
+    const query: Call = [
+      'Email/query',
+      {
+        accountId,
+        filter: jmapFilter({ view: 'all', from: email }, mailboxes),
+        sort: [{ property: 'receivedAt', isAscending: false }],
+        limit: Math.min(40, this.capabilities.maxObjectsInGet),
+      },
+      'hints',
+    ]
+    const properties = [
+      'id',
+      'threadId',
+      'from',
+      'to',
+      'cc',
+      'receivedAt',
+      'sentAt',
+      'keywords',
+      'mailboxIds',
+      'header:Autocrypt:all',
+    ]
+    let result: Json
+    try {
+      ;[, result] = await this.call([
+        query,
+        [
+          'Email/get',
+          { accountId, '#ids': ref('hints', 'Email/query', '/ids'), properties },
+          'headers',
+        ],
+      ])
+    } catch (error) {
+      if (!mustSplit(error)) throw error
+      const [{ ids }] = await this.call([query])
+      if (!ids.length) return []
+      ;[result] = await this.call([['Email/get', { accountId, ids, properties }, 'headers']])
+    }
     return (result.list || [])
       .filter(
         (raw: Json) =>
@@ -1310,11 +1324,14 @@ export class JmapProvider implements MailProvider {
         throw new JmapError('submissionUncertain', error.message)
       throw error
     }
-    if (!result.created?.send?.id)
+    if (!isSubmissionId(result?.created?.send?.id)) {
+      if (!result?.notCreated?.send)
+        throw new JmapError('submissionUncertain', 'The server did not confirm delivery.')
       throw new JmapError(
         'submissionRejected',
-        'The server rejected the message (' + (result.notCreated?.send?.type || 'unknown') + ').',
+        'The server rejected the message (' + (result.notCreated.send.type || 'unknown') + ').',
       )
+    }
     return { accepted: message.envelope.to, rejected: [] }
   }
   async submissionExists(account: Account, message: OutgoingMessage): Promise<boolean> {
@@ -1330,10 +1347,8 @@ export class JmapProvider implements MailProvider {
       ],
       true,
     )
-    if (result.ids?.length) return true
-    const [email] = await this.messages(account, [emailId])
-    const sent = (await this.mailboxes(account)).find((b) => b.role === 'sent')
-    return !!(email && sent && email.mailboxIds[sent.id] && !email.keywords.$draft)
+    // Filing the prepared message in Sent is possible without submitting it.
+    return Array.isArray(result?.ids) && isSubmissionId(result.ids[0])
   }
   subscribe(listener: (event: ProviderEvent) => void): () => void {
     this.listeners.add(listener)
@@ -1366,7 +1381,8 @@ export class JmapProvider implements MailProvider {
             while (!this.disposed) {
               const { value, done } = await reader.read()
               if (done) break
-              buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+              // A chunk can end between the CR and LF of an event delimiter.
+              buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n')
               if (buffer.length > 1_000_000) throw new Error('Invalid event stream')
               let boundary: number
               while ((boundary = buffer.indexOf('\n\n')) !== -1) {

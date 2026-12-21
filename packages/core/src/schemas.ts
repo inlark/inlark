@@ -9,10 +9,11 @@ export const isValidRecipientEmail = (email: string): boolean =>
   recipientEmailSchema.safeParse(email).success
 export const serverUrlSchema = z
   .string()
-  .url()
+  .url('Enter a valid server URL.')
   .max(2048)
   .refine((value) => {
-    const u = new URL(value)
+    const u = URL.parse(value)
+    if (!u) return false
     return (
       !u.username &&
       !u.password &&
@@ -188,6 +189,8 @@ export const draftSchema = z.object({
   encryptionRequired: z.boolean().optional(),
   downgradeConfirmed: z.boolean().optional(),
   earlierPlaintext: z.boolean().optional(),
+  // A redacted draft must never replace the real one, even after the vault is unlocked.
+  locked: z.literal(false).optional(),
   status: z.enum(['local', 'saving', 'synced', 'error', 'sending', 'uncertain', 'sent']),
   error: z.string().optional(),
   errorKind: z
@@ -319,7 +322,7 @@ export const ipcSchemas = {
   stageAttachments: z.tuple([z.boolean().optional()]),
   attachment: z.tuple([id, attachmentSchema, z.boolean()]),
   inlineImage: z.tuple([id, attachmentSchema]),
-  remoteImage: z.tuple([z.string().url().max(8192), z.boolean().optional()]),
+  remoteImage: z.tuple([z.string().url().max(8192), z.enum(['once', 'encrypted']).optional()]),
   senderAvatar: z.tuple([z.string().trim().email().max(320)]),
   unsubscribe: z.tuple([id, id]),
   openExternal: z.tuple([z.string().max(8192)]),

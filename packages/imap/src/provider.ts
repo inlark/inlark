@@ -53,7 +53,13 @@ import type {
   MetadataIndex,
 } from './metadata-index'
 import { composeMime, decodeText, parseMime } from './mime'
-import type { ImapPort, ImapServerOptions, PortFactory, SearchCriteria } from './port'
+import type {
+  ImapPort,
+  ImapServerOptions,
+  MailboxStatus,
+  PortFactory,
+  SearchCriteria,
+} from './port'
 import { submitSmtp, verifySmtp, type SmtpSettings } from './smtp'
 
 /**
@@ -150,6 +156,10 @@ const bodyLimit = 10_000_000
 const partLimit = 5_000_000
 /** The opening text read for a preview and its code or link. */
 const previewBytes = 4096
+/** Yield the command connection to queued reader requests after at most this many previews. */
+const previewBatch = 5
+const distinctUids = (uids: number[]) =>
+  uids.every((uid) => Number.isSafeInteger(uid) && uid > 0) && new Set(uids).size === uids.length
 /** Up to `maxBytes` of a text part, in the charset its bytes are really in. */
 async function readText(port: ImapPort, uid: number, part: BodyPart, maxBytes: number) {
   const { content, charset } = await port.text(uid, partSection(part), maxBytes)
@@ -161,8 +171,11 @@ async function readText(port: ImapPort, uid: number, part: BodyPart, maxBytes: n
 }
 const byMailbox = <T extends { mailboxId: string }>(items: T[]) => {
   const groups = new Map<string, T[]>()
-  for (const item of items)
-    groups.set(item.mailboxId, [...(groups.get(item.mailboxId) || []), item])
+  for (const item of items) {
+    const group = groups.get(item.mailboxId)
+    if (group) group.push(item)
+    else groups.set(item.mailboxId, [item])
+  }
   return groups
 }
 /**
@@ -206,7 +219,7 @@ export class ImapProvider implements MailProvider {
   private started = false
   private wakeLoop?: () => void
   private pending: 'none' | 'inbox' | 'all' = 'none'
-  private lastSync = 0
+  private lastAllSync = 0
   private lastFull = new Map<string, number>()
   /** The server announced a flag change in the Inbox that a count alone may not show. */
   private inboxFlagsChanged = false
@@ -409,7 +422,7 @@ export class ImapProvider implements MailProvider {
   async mailboxes(account: Account): Promise<Mailbox[]> {
     const boxes = await this.index.listMailboxes(this.accountId)
     // The service asks for folders on every refresh and after resume; reconcile when due.
-    if (Date.now() - this.lastSync > 45_000) this.requestSync('all')
+    if (Date.now() - this.lastAllSync > 45_000) this.requestSync('all')
     const roles = rolesByPath(this.review(boxes))
     const byPath = new Map(boxes.map((b) => [b.path, b]))
     const move = !this.limits.move
@@ -535,17 +548,19 @@ export class ImapProvider implements MailProvider {
   }
   private async syncLoop() {
     let failures = 0
+    // Inbox notifications and long indexing runs must not keep postponing other folders.
+    const remaining = () => this.lastAllSync + this.timing.reconcileMs - Date.now()
     while (!this.disposed) {
       try {
-        const scope = this.pending === 'none' ? 'all' : this.pending
+        const scope = this.pending === 'inbox' && remaining() > 0 ? 'inbox' : 'all'
         this.pending = 'none'
         await this.syncPass(scope)
         failures = 0
         this.setState('connected')
         let more = true
-        while (!this.disposed && more && this.pending === 'none')
+        while (!this.disposed && more && this.pending === 'none' && remaining() > 0)
           more = await this.historicalBatch()
-        if (!this.disposed && this.pending === 'none') await this.wait(this.timing.reconcileMs)
+        if (!this.disposed && this.pending === 'none') await this.wait(Math.max(0, remaining()))
       } catch (error) {
         if (this.disposed) break
         // Both wait for the user: a new sign-in, or a mailbox setting only they can change.
@@ -571,9 +586,13 @@ export class ImapProvider implements MailProvider {
             this.requestSync('inbox')
           })
         await port.connect()
+        if (this.disposed) {
+          void port.close().catch(() => {})
+          break
+        }
+        this.idle = port
         await port.select('INBOX')
         if (this.disposed) break
-        this.idle = port
         attempt = 0
         await closed
       } catch {
@@ -600,7 +619,7 @@ export class ImapProvider implements MailProvider {
       if (scope === 'inbox' && !isInbox(box.path)) continue
       changed = (await this.run((port) => this.syncMailbox(port, box), true)) || changed
     }
-    this.lastSync = Date.now()
+    if (scope === 'all') this.lastAllSync = Date.now()
     if (changed) this.emit({ type: 'changed', accountId: this.accountId })
     await this.emitProgress()
   }
@@ -627,7 +646,9 @@ export class ImapProvider implements MailProvider {
     const announced = isInbox(stored.path) && this.inboxFlagsChanged
     if (announced) this.inboxFlagsChanged = false
     try {
-      return await this.syncMailboxNow(port, stored, announced)
+      const changed = await this.syncMailboxNow(port, stored, announced)
+      if (changed) this.searches.clear()
+      return changed
     } catch (error) {
       // The pass failed, perhaps before acting on the announcement, so it stands. At worst
       // that costs one more comparison.
@@ -637,41 +658,30 @@ export class ImapProvider implements MailProvider {
   }
   private async syncMailboxNow(
     port: ImapPort,
-    stored: IndexedMailbox,
+    box: IndexedMailbox,
     announced: boolean,
   ): Promise<boolean> {
-    let box = stored
     const status = await port.status(box.path)
-    let changed = false
-    if (box.uidValidity && status.uidValidity && status.uidValidity !== box.uidValidity) {
-      // Every stored UID in this folder is meaningless now.
-      await this.index.resetMailbox(this.accountId, box.id, status.uidValidity)
-      this.uidLists.delete(box.id)
-      box = {
-        ...box,
-        uidValidity: status.uidValidity,
-        uidNext: null,
-        highestModseq: null,
-        indexedFrom: null,
-        complete: false,
-      }
-      changed = true
-    }
-    const full = Date.now() - (this.lastFull.get(box.id) || 0) > this.timing.fullReconcileMs
+    const lastFull = this.lastFull.get(box.id)
+    const full = lastFull === undefined || Date.now() - lastFull > this.timing.fullReconcileMs
     const same =
       box.uidNext !== null &&
+      status.uidValidity === box.uidValidity &&
       status.uidNext === box.uidNext &&
       status.messages === box.total &&
       status.unseen === box.unread &&
       (!status.highestModseq || status.highestModseq === box.highestModseq)
-    if (same && !full && !announced) return changed
+    if (same && !full && !announced) return false
     const selected = await port.select(box.path)
-    if (box.uidValidity && selected.uidValidity !== box.uidValidity) return changed
     const location = { mailboxId: box.id, uidValidity: selected.uidValidity }
-    if (box.uidNext === null || box.indexedFrom === null) {
+    // SELECT identifies the generation we are about to read, even if STATUS omitted it.
+    const reset = box.uidValidity !== null && selected.uidValidity !== box.uidValidity
+    if (reset || box.uidNext === null || box.indexedFrom === null) {
+      if (reset) await this.index.resetMailbox(this.accountId, box.id, selected.uidValidity)
       const uids = await port.search({ all: true })
-      this.uidLists.set(box.id, uids)
       const newest = uids.slice(-this.timing.initialBatch)
+      if (newest.length < uids.length) this.uidLists.set(box.id, uids)
+      else this.uidLists.delete(box.id)
       const ids = await this.store(port, newest, location)
       await this.index.updateMailbox(this.accountId, box.id, {
         uidValidity: selected.uidValidity,
@@ -686,6 +696,7 @@ export class ImapProvider implements MailProvider {
       void this.fillPreviews(ids.slice(-this.timing.previews))
       return true
     }
+    let changed = false
     let added: string[] = []
     if (selected.uidNext > box.uidNext) {
       const fetched = (await port.fetch(box.uidNext + ':*', metadataQuery)).filter(
@@ -697,19 +708,17 @@ export class ImapProvider implements MailProvider {
       )
       changed ||= added.length > 0
     }
-    if (port.condstore && box.highestModseq && selected.highestModseq !== box.highestModseq) {
-      const flags = await port.fetch(
-        (box.indexedFrom || 1) + ':*',
-        { flags: true },
-        box.highestModseq,
-      )
+    // A server can support CONDSTORE but return NOMODSEQ for an individual folder.
+    const since = port.condstore && selected.highestModseq && box.highestModseq
+    if (since && selected.highestModseq !== since) {
+      const flags = await port.fetch((box.indexedFrom || 1) + ':*', { flags: true }, since)
       await this.index.updateFlags(
         this.accountId,
         box.id,
         flags.map((m) => ({ uid: m.uid, flags: m.flags || [], modseq: m.modseq })),
       )
       changed ||= flags.length > 0
-    } else if (!port.condstore && (status.unseen !== box.unread || full || announced)) {
+    } else if (!since && (status.unseen !== box.unread || full || announced)) {
       // Without CONDSTORE the server can't say what changed. Every flag is compared for the most
       // recent part of the folder only.
       const known = (await this.index.knownUids(this.accountId, box.id)).slice(
@@ -738,7 +747,7 @@ export class ImapProvider implements MailProvider {
     // Arrivals alone explain a count change; anything else means messages were expunged.
     if (full || status.messages !== box.total + added.length) {
       const present = await port.search({ all: true })
-      this.uidLists.set(box.id, present)
+      if (!box.complete) this.uidLists.set(box.id, present)
       const set = new Set(present)
       const gone = (await this.index.knownUids(this.accountId, box.id)).filter(
         (uid) => !set.has(uid),
@@ -747,7 +756,6 @@ export class ImapProvider implements MailProvider {
         await this.index.removeUids(this.accountId, box.id, gone)
         changed = true
       }
-      this.lastFull.set(box.id, Date.now())
     }
     await this.index.updateMailbox(this.accountId, box.id, {
       uidValidity: selected.uidValidity,
@@ -756,6 +764,7 @@ export class ImapProvider implements MailProvider {
       total: status.messages,
       unread: status.unseen,
     })
+    if (full) this.lastFull.set(box.id, Date.now())
     if (added.length) void this.fillPreviews(added)
     return changed || status.unseen !== box.unread || status.messages !== box.total
   }
@@ -783,24 +792,36 @@ export class ImapProvider implements MailProvider {
       (b) => !b.complete && b.indexedFrom !== null && b.uidValidity,
     )
     if (!box) return false
-    await this.run(async (port) => {
+    const progressed = await this.run(async (port) => {
       const selected = await port.select(box.path)
-      if (selected.uidValidity !== box.uidValidity) return
+      if (selected.uidValidity !== box.uidValidity) return false
       let uids = this.uidLists.get(box.id)
       if (!uids) {
         uids = box.indexedFrom! > 1 ? await port.search({ uid: '1:' + (box.indexedFrom! - 1) }) : []
         this.uidLists.set(box.id, uids)
       }
-      const below = uids.filter((uid) => uid < box.indexedFrom!)
-      const batch = below.slice(-this.timing.historicalBatch)
+      // UID lists are ascending. Drain from the end without filtering the entire folder
+      // again for each batch, and discard the batch only once its progress is saved.
+      let end = uids.length
+      while (end && uids[end - 1] >= box.indexedFrom!) end--
+      const start = Math.max(0, end - this.timing.historicalBatch)
+      const batch = uids.slice(start, end)
       if (batch.length)
         await this.store(port, batch, { mailboxId: box.id, uidValidity: selected.uidValidity })
       await this.index.updateMailbox(this.accountId, box.id, {
         indexedFrom: batch[0] ?? box.indexedFrom,
-        complete: batch.length === below.length,
+        complete: start === 0,
       })
-      if (batch.length === below.length) this.uidLists.delete(box.id)
+      if (start === 0) this.uidLists.delete(box.id)
+      else uids.length = start
+      return true
     }, true)
+    if (!progressed) {
+      // Repeating this batch would keep selecting the folder with the same stale UIDs.
+      this.lastFull.delete(box.id)
+      this.requestSync('all')
+      return false
+    }
     // Older mail must never look like new mail.
     this.emit({ type: 'changed', accountId: this.accountId, historical: true })
     await this.emitProgress()
@@ -822,38 +843,50 @@ export class ImapProvider implements MailProvider {
     return { messageId: row.id, ...(candidate ? { candidate } : {}) }
   }
   private async fillPreviews(ids: string[]) {
-    if (!ids.length || this.disposed) return
+    if (!ids.length || this.timing.previews <= 0) return
+    for (let end = ids.length; end > 0; end -= previewBatch) {
+      if (this.disposed) return
+      const batch = ids.slice(Math.max(0, end - previewBatch), end)
+      try {
+        // Requeue each batch so opening mail takes priority. Re-read locations after any moves.
+        await this.run((port) => this.fillPreviewBatch(port, batch), true)
+      } catch {
+        // A disconnected account can load the remaining previews when the mail opens.
+        break
+      }
+    }
+    this.emit({ type: 'changed', accountId: this.accountId, historical: true })
+  }
+  private async fillPreviewBatch(port: ImapPort, ids: string[]) {
     const rows = await this.index.messages(this.accountId, ids)
     for (const [mailboxId, items] of byMailbox(rows)) {
       const box = (await this.index.listMailboxes(this.accountId)).find((b) => b.id === mailboxId)
       if (!box) continue
-      await this.run(async (port) => {
-        const selected = await port.select(box.path)
-        for (const row of items) {
-          if (row.preview || selected.uidValidity !== row.uidValidity) continue
-          const { text, html } = textParts(row.bodyStructure)
-          const part = text || html
-          if (!part) continue
-          try {
-            const { content, partial } = await readText(port, row.uid, part, previewBytes)
-            const preview = previewText(content, part === html)
-            // The same opening text finds the code or link, so a row never needs the full body.
-            const auth = this.options.detectAuth
-              ? (this.options.detectAuth({
-                  subject: row.subject,
-                  [part === html ? 'html' : 'text']: content,
-                  partial,
-                }) ?? null)
-              : undefined
-            if (preview || auth !== undefined)
-              await this.index.setPreview(this.accountId, row.id, preview, auth)
-          } catch {
-            // A missing preview is harmless; the body loads when the message opens.
-          }
+      const selected = await port.select(box.path)
+      for (const row of items) {
+        if (this.disposed) return
+        if (row.preview || selected.uidValidity !== row.uidValidity) continue
+        const { text, html } = textParts(row.bodyStructure)
+        const part = text || html
+        if (!part) continue
+        try {
+          const { content, partial } = await readText(port, row.uid, part, previewBytes)
+          const preview = previewText(content, part === html)
+          // The same opening text finds the code or link, so a row never needs the full body.
+          const auth = this.options.detectAuth
+            ? (this.options.detectAuth({
+                subject: row.subject,
+                [part === html ? 'html' : 'text']: content,
+                partial,
+              }) ?? null)
+            : undefined
+          if (preview || auth !== undefined)
+            await this.index.setPreview(this.accountId, row.id, preview, auth)
+        } catch {
+          // A missing preview is harmless; the body loads when the message opens.
         }
-      }, true).catch(() => {})
+      }
     }
-    this.emit({ type: 'changed', accountId: this.accountId, historical: true })
   }
 
   // Reading
@@ -1192,9 +1225,10 @@ export class ImapProvider implements MailProvider {
     _account: Account,
     changes: MessageChanges,
     destroy: string[] = [],
-  ): Promise<{ updated: string[]; failures: string[] }> {
+  ): ReturnType<MailProvider['update']> {
     const updated: string[] = []
     const failures: string[] = []
+    const withoutUndo = new Set<string>()
     const rows = new Map(
       (await this.index.messages(this.accountId, [...Object.keys(changes), ...destroy])).map(
         (m) => [m.id, m],
@@ -1285,39 +1319,77 @@ export class ImapProvider implements MailProvider {
     }
     for (const { source, target, items } of groups.values())
       await this.run(async (port) => {
+        // The command connection may have been replaced since the preflight check.
+        if (this.limits.move) throw new ProviderError('unsupported', this.limits.move)
         const selected = await port.select(source.path)
         const valid = items.filter((m) => m.uidValidity === selected.uidValidity)
         for (const m of items.filter((m) => !valid.includes(m)))
           failures.push(m.id + ': changed on the server')
         if (!valid.length) return
         const uids = valid.map((m) => m.uid)
-        const result = port.capabilities.has('MOVE')
+        const move = port.capabilities.has('MOVE')
+        // UIDPLUS normally supplies the exact mapping in the reply. Only older servers
+        // need a fresh lower bound for verifying where this batch landed.
+        let before: MailboxStatus | undefined
+        if (!port.capabilities.has('UIDPLUS') && valid.some((m) => m.messageId))
+          try {
+            before = await port.status(target.path)
+          } catch (error) {
+            // A write-only destination can still accept mail, but Undo won't be available.
+            if (!isProviderError(error, 'command')) throw error
+          }
+        const result = move
           ? await port.move(uids, target.path)
           : await port.copy(uids, target.path)
-        if (result && !port.capabilities.has('MOVE') && !(await port.expunge(uids))) {
-          failures.push(
-            ...valid.map((m) => m.id + ': copied, but the original could not be removed'),
-          )
-          return
-        }
         if (!result) {
           failures.push(...valid.map((m) => m.id + ': the server refused the move'))
           return
         }
-        const unmapped: IndexedMessage[] = []
-        for (const m of valid) {
-          const uid = result.uidMap?.get(m.uid)
+        // A successful command can skip vanished UIDs. When COPYUID names the copies,
+        // never expunge a missing source or pair it with another email by Message-ID.
+        const copied: IndexedMessage[] = []
+        for (const m of valid)
+          if (result.uidMap && !result.uidMap.has(m.uid))
+            failures.push(m.id + ': the server did not confirm the move')
+          else copied.push(m)
+        if (!copied.length) return
+        // A malformed map cannot prove that each original has a distinct copy.
+        const ambiguous = result.uidMap && !distinctUids([...result.uidMap.values()])
+        if (!move && (ambiguous || !(await port.expunge(copied.map((m) => m.uid))))) {
+          failures.push(
+            ...copied.map((m) => m.id + ': copied, but the original could not be removed'),
+          )
+          return
+        }
+        // Once the server accepted the move, a failed verification must not turn it into
+        // a failure that the user might retry.
+        const mapping =
+          !ambiguous && result.uidMap && result.uidValidity
+            ? result
+            : before && (await this.verifyMove(port, target, before, copied).catch(() => undefined))
+        const unverified: string[] = []
+        for (const m of copied) {
+          const uid = mapping?.uidMap?.get(m.uid)
           // Keep the message's ID across the confirmed move, so undo and selection still work.
-          if (uid && result.uidValidity)
+          if (
+            uid &&
+            mapping?.uidValidity &&
+            (!target.uidValidity || mapping.uidValidity === target.uidValidity)
+          )
             await this.index.relocate(this.accountId, m.id, {
               mailboxId: target.id,
-              uidValidity: result.uidValidity,
+              uidValidity: mapping.uidValidity,
               uid,
             })
-          else unmapped.push(m)
+          else unverified.push(m.id)
           updated.push(m.id)
         }
-        if (unmapped.length) await this.relocateBySearch(port, target, unmapped)
+        if (unverified.length) {
+          // The next sync indexes them under new IDs, including after a UIDVALIDITY reset.
+          this.lastFull.delete(target.id)
+          await this.index.removeMessages(this.accountId, unverified)
+          for (const id of unverified) withoutUndo.add(id)
+        }
       })
     this.searches.clear()
 
@@ -1343,7 +1415,11 @@ export class ImapProvider implements MailProvider {
       })
     }
     if (moves.length || destroy.length) this.requestSync('all')
-    return { updated, failures }
+    return {
+      updated,
+      failures,
+      ...(withoutUndo.size ? { undoable: updated.filter((id) => !withoutUndo.has(id)) } : {}),
+    }
   }
   /**
    * UIDs in the selected folder whose Message-ID matches. Server search indexes can lag behind
@@ -1359,26 +1435,61 @@ export class ImapProvider implements MailProvider {
     for (const m of recent) if (messageIds(m.envelope?.messageId)[0] === messageId) found.add(m.uid)
     return [...found].sort((a, b) => a - b)
   }
-  /** Without COPYUID, finds moved messages by Message-ID in the destination to keep their IDs. */
-  private async relocateBySearch(port: ImapPort, target: IndexedMailbox, items: IndexedMessage[]) {
+  /** Without COPYUID, inspect only the UIDs assigned during the move, never older copies. */
+  private async verifyMove(
+    port: ImapPort,
+    target: IndexedMailbox,
+    before: MailboxStatus,
+    items: IndexedMessage[],
+  ) {
+    if (
+      !before.uidNext ||
+      !before.uidValidity ||
+      (target.uidNext && before.uidNext < target.uidNext) ||
+      (target.uidValidity && before.uidValidity !== target.uidValidity)
+    )
+      return
     const selected = await port.select(target.path)
-    const lost: string[] = []
-    for (const m of items) {
-      const uids = m.messageId ? await this.withMessageId(port, m.messageId, selected.uidNext) : []
-      const known = new Set(
-        (await this.index.messagesAt(this.accountId, target.id, uids)).map((k) => k.uid),
+    if (
+      selected.uidValidity !== before.uidValidity ||
+      selected.exists !== before.messages + items.length ||
+      selected.uidNext <= before.uidNext
+    )
+      return
+    const arrivals = await port.fetch(before.uidNext + ':' + (selected.uidNext - 1), {
+      envelope: true,
+      internalDate: true,
+      size: true,
+    })
+    if (arrivals.length !== items.length || !distinctUids(arrivals.map((m) => m.uid))) return
+
+    // Both sides must be unambiguous. A matching Message-ID alone is not proof.
+    const sources = new Map<string, IndexedMessage | null>()
+    for (const item of items)
+      if (item.messageId) sources.set(item.messageId, sources.has(item.messageId) ? null : item)
+    const seen = new Set<string>()
+    const uidMap = new Map<number, number>()
+    for (const arrival of arrivals) {
+      const [id, extra] = messageIds(arrival.envelope?.messageId)
+      if (extra) return
+      const source = sources.get(id)
+      if (!source) continue
+      if (seen.has(id)) {
+        uidMap.delete(source.uid)
+        continue
+      }
+      seen.add(id)
+      if (
+        arrival.uid >= before.uidNext &&
+        arrival.uid < selected.uidNext &&
+        arrival.size === source.size &&
+        arrival.internalDate === source.receivedAt &&
+        arrival.emailId === source.emailId &&
+        (arrival.envelope?.subject || '') === source.subject
       )
-      const candidates = uids.filter((uid) => !known.has(uid))
-      if (candidates.length === 1)
-        await this.index.relocate(this.accountId, m.id, {
-          mailboxId: target.id,
-          uidValidity: selected.uidValidity,
-          uid: candidates[0],
-        })
-      else lost.push(m.id)
+        uidMap.set(source.uid, arrival.uid)
     }
-    // The next sync indexes them again under new IDs.
-    if (lost.length) await this.index.removeMessages(this.accountId, lost)
+    return { uidValidity: selected.uidValidity, uidMap }
   }
 
   async rawMessage(_account: Account, messageId: string, maxBytes: number): Promise<Uint8Array> {

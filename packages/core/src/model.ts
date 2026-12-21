@@ -110,6 +110,8 @@ export interface Attachment {
   cid?: string
   disposition?: string
 }
+/** Explicit image loading for one open message. Encrypted mail also needs an unlocked vault. */
+export type RemoteImageConsent = 'once' | 'encrypted'
 export interface MailSecurity {
   encrypted: boolean
   state: 'decrypted' | 'locked' | 'missingKey' | 'integrityFailure' | 'signed'
@@ -251,6 +253,8 @@ export interface Draft {
   encryptionRequired?: boolean
   downgradeConfirmed?: boolean
   earlierPlaintext?: boolean
+  /** A redacted placeholder. Reload the draft after unlocking before editing it. */
+  locked?: boolean
   status: 'local' | 'saving' | 'synced' | 'error' | 'sending' | 'uncertain' | 'sent'
   error?: string
   /** What kind of problem `error` describes, so the composer can offer the right recovery. */
@@ -324,6 +328,8 @@ export interface MutationResult {
   changed: number
   failures: string[]
   undoId?: string
+  /** Present when Undo can restore only part of the change, counted in messages. */
+  undoable?: number
 }
 export interface AccountDetails {
   name: string
@@ -504,6 +510,8 @@ export interface ProviderCapabilities {
 }
 export interface ProviderPage {
   items: Conversation[]
+  /** Absolute query positions for a sparse page, when missing IDs left gaps in the rows. */
+  positions?: number[]
   total: number
   next?: number
   /** The local index has not caught up yet, so this page may miss older mail. */
@@ -579,7 +587,12 @@ export interface MailProvider {
     changes: MessageChanges,
     destroy?: string[],
     expectedState?: string,
-  ): Promise<{ updated: string[]; failures: string[] }>
+  ): Promise<{
+    updated: string[]
+    /** Subset of updated IDs with a verified destination. Omit when all can be undone. */
+    undoable?: string[]
+    failures: string[]
+  }>
   conversationMetadata(account: Account, threadIds: string[]): Promise<Message[]>
   messages(account: Account, ids: string[], bodies?: boolean): Promise<Message[]>
   folder(
@@ -857,7 +870,7 @@ export interface DesktopMailAPI {
   stageAttachments(protectedDraft?: boolean): Promise<StagedAttachment[]>
   attachment(accountId: string, attachment: Attachment, open: boolean): Promise<void>
   inlineImage(accountId: string, attachment: Attachment): Promise<string>
-  remoteImage(url: string, userInitiated?: boolean): Promise<string | null>
+  remoteImage(url: string, consent?: RemoteImageConsent): Promise<string | null>
   senderAvatar(email: string): Promise<string | null>
   unsubscribe(
     accountId: string,

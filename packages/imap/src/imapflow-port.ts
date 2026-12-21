@@ -280,10 +280,10 @@ export class ImapFlowPort implements ImapPort {
         ...(this.condstore || this.can('CONDSTORE') ? { highestModseq: true } : {}),
       })
       // Never mistake a failed STATUS for an empty folder: deleting a folder relies on it.
-      if (!s)
+      if (!s || s.messages === undefined || !Number.isSafeInteger(s.messages) || s.messages < 0)
         throw new ProviderError('command', 'The server did not report the status of ' + path + '.')
       return {
-        messages: s.messages ?? 0,
+        messages: s.messages,
         unseen: s.unseen ?? 0,
         uidNext: s.uidNext,
         uidValidity: s.uidValidity?.toString(),
@@ -306,7 +306,9 @@ export class ImapFlowPort implements ImapPort {
   search(criteria: SearchCriteria): Promise<number[]> {
     return this.wrap(async () => {
       const result = await this.client.search(criteria, { uid: true })
-      return result ? [...result].sort((a, b) => a - b) : []
+      // An empty UID list during reconciliation means every indexed message was expunged.
+      if (!result) throw new ProviderError('command', 'The server refused the message search.')
+      return [...result].sort((a, b) => a - b)
     })
   }
   fetch(range: string, query: FetchQuery, changedSince?: string): Promise<FetchedMessage[]> {
@@ -368,6 +370,8 @@ export class ImapFlowPort implements ImapPort {
     return this.wrap(async () => {
       const { content } = await this.client.download(String(uid), part, {
         uid: true,
+        // A named text file can lack Content-Disposition. Preserve its charset and line breaks.
+        decodeText: false,
         maxBytes: maxBytes + 1,
         ...(truncate ? { chunkSize: Math.min(65536, Math.max(1024, maxBytes)) } : {}),
       })

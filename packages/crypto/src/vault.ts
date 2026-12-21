@@ -3,10 +3,13 @@ import { mkdir, open, rename, rm, link } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 
+const maxEncodedLength = 180_000_000
+// Repeating a four-character regex group can overflow the stack on an ordinary attachment.
+// Check the base64 block length separately so scanning the alphabet uses constant stack space.
 const encoded = z
   .string()
-  .max(180_000_000)
-  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
+  .max(maxEncodedLength)
+  .refine((value) => value.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value))
 const boxSchema = z.object({ nonce: encoded, tag: encoded, data: encoded }).strict()
 type Box = z.infer<typeof boxSchema>
 const headerSchema = z.discriminatedUnion('mode', [
@@ -230,6 +233,10 @@ export class Vault {
   putMany(values: [string, Uint8Array | undefined][]): Promise<void> {
     if (!this.key || !this.document)
       return Promise.reject(new Error('Unlock the encryption vault first.'))
+    // AES-GCM stores the tag separately. Bound the encoded ciphertext before sealing so
+    // a large forwarded attachment cannot produce a vault that fails validation on restart.
+    if (values.some(([, data]) => data && 4 * Math.ceil(data.byteLength / 3) > maxEncodedLength))
+      return Promise.reject(new Error('This item is too large for the encryption vault.'))
     const encrypted = values.map(([id, data]) => {
       if (!id || id === 'check' || id.length > 4096) throw new Error('Invalid vault record.')
       return [id, data ? seal(this.key!, data, aad(this.document!.id, id)) : undefined] as const

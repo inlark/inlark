@@ -9,6 +9,7 @@ const otherYearFormatter = new Intl.DateTimeFormat(undefined, {
 
 export const day = (date: string) => {
   const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return 'Unknown date'
   const today = new Date()
   if (d.toDateString() === today.toDateString()) return 'Today'
   today.setDate(today.getDate() - 1)
@@ -24,6 +25,7 @@ export const day = (date: string) => {
 
 export const shortDate = (date: string) => {
   const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return '—'
   if (d.toDateString() === new Date().toDateString()) return timeFormatter.format(d)
   return sameYear(d) ? currentYearFormatter.format(d) : otherYearFormatter.format(d)
 }
@@ -31,6 +33,7 @@ export const shortDate = (date: string) => {
 /** “Thu, Sep 25, 2026 at 10:16 AM”, as used in reply attributions and message details. */
 export const longDate = (date: string) => {
   const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return 'Unknown date'
   return (
     d.toLocaleDateString(undefined, {
       weekday: 'short',
@@ -46,6 +49,7 @@ export const longDate = (date: string) => {
 /** Reader timestamp: time only today, otherwise date and time. */
 export const messageDate = (date: string) => {
   const d = new Date(date)
+  if (Number.isNaN(d.getTime())) return { date: 'Unknown date', time: '' }
   const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
   if (d.toDateString() === new Date().toDateString()) return { date: 'Today', time }
   return {

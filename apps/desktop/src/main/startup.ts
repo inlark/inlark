@@ -4,6 +4,7 @@ import type { App } from 'electron'
 import type { StartupPreferences, StartupStatus } from '@inlark/core'
 
 export const startupArgument = '--autostart'
+export const mailtoArgument = (args: string[]) => args.find((arg) => /^mailto:/i.test(arg))
 interface Store {
   read<T>(name: string, fallback: T): Promise<T>
   write(name: string, value: unknown): Promise<void>

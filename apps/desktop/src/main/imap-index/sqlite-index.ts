@@ -389,10 +389,16 @@ export class SqliteMetadataIndex implements SyncMetadataIndex {
           position,
         ]
         const id = known.get(folder.path)
+        // A search, move or draft can have indexed mail before the first sync recorded
+        // UIDVALIDITY. Expose that generation to sync so it can reset stale UIDs normally.
         if (id)
           this.run(
             `UPDATE mailboxes SET name = ?, delimiter = ?, parent_path = ?, special_use = ?,
-              guessed_special_use = ?, no_select = ?, position = ? WHERE account_id = ? AND id = ?`,
+              guessed_special_use = ?, no_select = ?, position = ?,
+              uid_validity = coalesce(uid_validity, (
+                SELECT m.uid_validity FROM messages m
+                WHERE m.account_id = mailboxes.account_id AND m.mailbox_id = mailboxes.id LIMIT 1
+              )) WHERE account_id = ? AND id = ?`,
             ...fields,
             accountId,
             id,

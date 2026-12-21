@@ -15,9 +15,10 @@ export interface TextOptions {
   partial?: boolean
 }
 
-/** Labels mailparser and ImapFlow treat as needing no conversion, so they read the bytes as UTF-8. */
-const utf8Labels = new Set(['', 'ascii', 'usascii', 'utf8'])
-const claimsUtf8 = (charset = '') => utf8Labels.has(charset.toLowerCase().replace(/[^a-z0-9]/g, ''))
+/** Labels read as UTF-8 by default, including placeholders for an unknown charset. */
+const utf8Labels = new Set(['', 'ascii', 'usascii', 'utf8', 'unknown8bit', 'xunknown', 'unknown'])
+const assumesUtf8 = (charset = '') =>
+  utf8Labels.has(charset.toLowerCase().replace(/[^a-z0-9]/g, ''))
 
 /** The WHATWG name for a charset label, or undefined if this runtime can't decode it. */
 function encodingFor(label: string): string | undefined {
@@ -103,7 +104,7 @@ function metaEncoding(bytes: Uint8Array): string | undefined {
 export function textEncoding(bytes: Uint8Array, options: TextOptions = {}): string {
   const bom = byteOrderMark(bytes)
   if (bom) return bom
-  const declared = claimsUtf8(options.charset) ? undefined : encodingFor(options.charset!)
+  const declared = assumesUtf8(options.charset) ? undefined : encodingFor(options.charset!)
   if (declared) return declared
   if (readsAsUtf8(bytes, !!options.partial)) return 'utf-8'
   return (options.html && metaEncoding(bytes)) || 'windows-1252'
@@ -324,7 +325,7 @@ function visit(text: string, start: number, end: number, edits: Edit[], depth: n
   if (disposition.value && disposition.value !== 'inline') return
   if (contentType.params.some((param) => param.name.startsWith('charset*'))) return
   const declared = parameter(contentType.params, 'charset')?.value
-  if (!claimsUtf8(declared)) return
+  if (!assumesUtf8(declared)) return
 
   const bytes = transferDecoded(text.slice(bodyStart, end), encoding)
   const charset = textEncoding(bytes, { charset: declared, html: type === 'text/html' })

@@ -4,6 +4,7 @@ import {
   draftMatches,
   locationOptions,
   matchesWords,
+  validMailRoute,
   widerLocation,
 } from '../apps/desktop/src/renderer/src/search-scope'
 
@@ -26,6 +27,20 @@ const boxesByAccount = {
   work: [box('work', 'w-inbox', 'Inbox', 'inbox'), box('work', 'w-receipts', 'Receipts')],
   home: [box('home', 'h-sent', 'Sent', 'sent'), box('home', 'h-trips', 'Trips')],
 }
+
+describe('remembered mail locations', () => {
+  it('drops a removed account and its folder together, keeping the search', () => {
+    const route = { view: 'all', account: 'gone', folder: 'receipts', q: 'invoice' }
+    expect(validMailRoute(route, accounts)).toEqual({ view: 'all', q: 'invoice' })
+  })
+
+  it('closes the removed account’s reader while keeping the underlying folder', () => {
+    const list = { view: 'all', account: 'home', folder: 'h-trips' }
+    expect(validMailRoute({ ...list, threadAccount: 'gone', thread: '1' }, accounts)).toEqual(list)
+    const reader = { ...list, threadAccount: 'work', thread: '1' }
+    expect(validMailRoute(reader, accounts)).toEqual(reader)
+  })
+})
 
 describe('widening a search', () => {
   it('goes from a folder or view to all mail in the same account', () => {
