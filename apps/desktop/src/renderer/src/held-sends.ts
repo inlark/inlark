@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import {
   defaultSettings,
   friendlyError,
@@ -43,13 +43,11 @@ type Finished = Extract<AppEvent, { type: 'sendFinished' }>
  * and Send now, and later reports how the send ended. The main process holds and sends the
  * messages; this only shows them and passes on the user's choices.
  */
-export function useHeldSends({ onReopen }: { onReopen: (draft: Draft) => void }) {
+export function useHeldSends(setComposer: Dispatch<SetStateAction<Draft | undefined>>) {
   const [held, setHeld] = useState<HeldSend[]>([])
   // The toast for each message, by draft, from the moment it is held until its outcome is shown.
   const shown = useRef(new Map<string, { toast: number; subject: string }>())
   const cancelling = useRef(new Set<string>())
-  const reopen = useRef(onReopen)
-  reopen.current = onReopen
 
   const refreshDrafts = () =>
     Promise.all([
@@ -63,7 +61,7 @@ export function useHeldSends({ onReopen }: { onReopen: (draft: Draft) => void })
       if (!draft) throw new Error('This draft is no longer available.')
       await localSaveDraft(draft)
       if (toast !== undefined) toasts.dismiss(toast)
-      reopen.current(draft)
+      setComposer(draft)
     } catch (error) {
       toasts.show({ text: friendlyError(error), tone: 'error' })
     }
@@ -73,14 +71,15 @@ export function useHeldSends({ onReopen }: { onReopen: (draft: Draft) => void })
     const toast = shown.current.get(send.draftId)?.toast
     cancelling.current.add(send.draftId)
     toasts.show({ text: 'Undoing…', tone: 'progress' }, toast)
-    api.cancelSend(send.draftId).then(
+    return api.cancelSend(send.draftId).then(
       async (draft) => {
         shown.current.delete(send.draftId)
         cancelling.current.delete(send.draftId)
-        toasts.show({ text: 'Sending undone' }, toast)
+        toasts.show({ text: 'Sending undone. ' + quoted(draft.subject) + ' is in Drafts.' }, toast)
         await localSaveDraft(draft).catch(() => {})
         void refreshDrafts()
-        reopen.current(draft)
+        // A composer may have opened during cancellation or the local save, even in this batch.
+        setComposer((current) => current ?? draft)
       },
       () => {
         cancelling.current.delete(send.draftId)
