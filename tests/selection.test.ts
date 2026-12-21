@@ -1,9 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import {
+  conversationSelection,
   focusAfterRemoval,
+  nearListEnd,
   selectConversation,
   stepIndex,
 } from '../apps/desktop/src/renderer/src/selection'
+
+describe('the target of a mail action', () => {
+  const rows = [
+    { key: 'a:1', accountId: 'a', id: '1', starred: true },
+    { key: 'b:1', accountId: 'b', id: '1', starred: false },
+    { key: 'a:2', accountId: 'a', id: '2', starred: true },
+  ]
+
+  it('only acts on the open conversation after selecting all matching conversations', () => {
+    const selected = new Set(['a:1'])
+    const reader = { thread: '1', threadAccount: 'b' }
+    expect(conversationSelection(rows, reader, selected, 'a:1', true)).toMatchObject({
+      targets: [{ accountId: 'b', threadId: '1' }],
+      allMatching: false,
+    })
+    expect(conversationSelection(rows, {}, selected, 'a:1', true).allMatching).toBe(true)
+  })
+
+  it('never applies an action to every match when the selection bar has gone away', () => {
+    expect(conversationSelection(rows, {}, new Set(), 'a:1', true)).toEqual({
+      targets: [{ accountId: 'a', threadId: '1' }],
+      allMatching: false,
+      starred: true,
+    })
+  })
+
+  it('toggles stars on the selected conversations regardless of focus', () => {
+    const starred = new Set(['a:1', 'a:2'])
+    expect(conversationSelection(rows, {}, starred, 'b:1', false).starred).toBe(true)
+    const mixed = new Set(['a:1', 'b:1'])
+    expect(conversationSelection(rows, {}, mixed, 'a:1', false).starred).toBe(false)
+    // The remaining matches may be unstarred.
+    expect(conversationSelection(rows, {}, starred, 'a:1', true).starred).toBe(false)
+  })
+})
 
 describe('conversation selection', () => {
   const keys = ['personal:1', 'studio:1', 'personal:2', 'studio:2', 'personal:3']
@@ -38,6 +75,13 @@ describe('conversation selection', () => {
 })
 
 describe('stepping through conversations', () => {
+  it('loads more after an entire page disappears, even without a visible row to scroll to', () => {
+    expect(nearListEnd(0, undefined)).toBe(true)
+    expect(nearListEnd(30, undefined)).toBe(false)
+    expect(nearListEnd(30, 2)).toBe(false)
+    expect(nearListEnd(30, 29)).toBe(true)
+  })
+
   it('moves one conversation at a time', () => {
     expect(stepIndex(5, 1, 1)).toBe(2)
     expect(stepIndex(5, 1, -1)).toBe(0)

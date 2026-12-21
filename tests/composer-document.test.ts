@@ -9,6 +9,7 @@ import {
   signatureContent,
 } from '../apps/desktop/src/renderer/src/composer-document'
 import { SignatureNode } from '../apps/desktop/src/renderer/src/signature'
+import { sameSignatures } from '../apps/desktop/src/renderer/src/SignatureSettings'
 
 vi.mock('../apps/desktop/src/renderer/src/api', () => ({ api: {} }))
 
@@ -52,6 +53,13 @@ function replace(content: JSONContent, signature: Signature): JSONContent {
 }
 
 describe('composer signature switching', () => {
+  it('saves clearing an inherited signature even when no override existed before', () => {
+    const inherited = { signatures: {} }
+    const cleared = { signatures: { personal: '' } }
+    expect(sameSignatures(cleared, inherited)).toBe(false)
+    expect(sameSignatures(cleared, { ...cleared, htmlSignatures: {} })).toBe(true)
+  })
+
   it('replaces plain with HTML without changing written text, formatting, or quoted signatures', () => {
     const body: JSONContent = {
       type: 'paragraph',

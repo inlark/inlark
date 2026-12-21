@@ -94,7 +94,8 @@ export function SubmissionList({
     }
   }
   const openDraft = async (draft: Draft) => {
-    await localSaveDraft(draft)
+    // The shared editor flow unlocks and reloads protected placeholders before using them.
+    if (!draft.locked) await localSaveDraft(draft)
     onOpenDraft(draft)
   }
   const actions = (s: SubmissionSummary) => {

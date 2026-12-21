@@ -1,11 +1,42 @@
 import { cn } from '@inlark/ui'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Lock, LockOpen, X } from '@inlark/ui/icons'
-import { isValidRecipientEmail as valid, parseAddresses, type Address } from '@inlark/core'
+import {
+  editableAddress,
+  isValidRecipientEmail as valid,
+  parseAddresses,
+  type Address,
+} from '@inlark/core'
 import { Avatar } from '@inlark/ui'
 
 const same = (a: Address, b: Address) => a.email.toLowerCase() === b.email.toLowerCase()
-const format = (a: Address) => (a.name ? a.name + ' <' + a.email + '>' : a.email)
+
+/** Enter and Tab only replace a complete address after deliberate keyboard selection. */
+export function highlightedRecipient(query: string, matches: Address[], selected?: string) {
+  if (selected !== undefined) return matches.findIndex((a) => a.email === selected)
+  return matches.length && !valid(query) ? 0 : -1
+}
+
+export function recipientSeparator(
+  key: string,
+  input: Pick<HTMLInputElement, 'value' | 'selectionStart'>,
+) {
+  if (key !== ',' && key !== ';') return false
+  const beforeCaret = input.value.slice(0, input.selectionStart ?? input.value.length)
+  return !/^\s*"(?:[^"\\]|\\.)*$/.test(beforeCaret)
+}
+
+export function pastedAddresses(
+  input: Pick<HTMLInputElement, 'value' | 'selectionStart' | 'selectionEnd'>,
+  pasted: string,
+) {
+  const start = input.selectionStart ?? input.value.length
+  const end = input.selectionEnd ?? start
+  return parseAddresses(
+    input.value.slice(0, start) + pasted.replace(/\r\n?|\n/g, ',') + input.value.slice(end),
+  )
+}
+
 /** Whether mail to a recipient can be encrypted, shown on their chip while encrypting. */
 export interface ChipSecurity {
   ready: boolean
@@ -49,7 +80,7 @@ export function RecipientField({
   const [chips, setChips] = useState(defaultValue)
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
   const set = (nextChips: Address[], nextText: string) => {
@@ -84,7 +115,7 @@ export function RecipientField({
         .slice(0, 6)
     : []
   const showing = open && matches.length > 0
-  const highlighted = Math.min(active, matches.length - 1)
+  const highlighted = highlightedRecipient(query, matches, active)
   return (
     <div
       className={cn(composeField, 'recipient-field relative cursor-text py-1.5')}
@@ -113,7 +144,7 @@ export function RecipientField({
                 if (disabled) return
                 set(
                   chips.filter((_, index) => index !== i),
-                  format(chip),
+                  editableAddress(chip),
                 )
                 input.current?.focus()
               }}
@@ -157,13 +188,15 @@ export function RecipientField({
           value={text}
           role="combobox"
           aria-expanded={showing}
-          aria-controls={listId}
+          aria-controls={showing ? listId : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={showing ? listId + '-' + highlighted : undefined}
+          aria-activedescendant={
+            showing && highlighted >= 0 ? listId + '-' + highlighted : undefined
+          }
           onChange={(event) => {
             set(chips, event.target.value)
             setOpen(true)
-            setActive(0)
+            setActive(undefined)
           }}
           onBlur={() => {
             commit()
@@ -171,21 +204,34 @@ export function RecipientField({
           }}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData('text')
-            if (/[,;\n]/.test(pasted)) {
+            if (/[,;\r\n]/.test(pasted)) {
               event.preventDefault()
-              add(parseAddresses(text + pasted.replace(/\n/g, ',')))
+              add(pastedAddresses(event.currentTarget, pasted))
             }
           }}
           onKeyDown={(event) => {
-            if (event.ctrlKey || event.metaKey || event.altKey) return
+            if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey)
+              return
             if (showing && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
               event.preventDefault()
-              const step = event.key === 'ArrowDown' ? 1 : -1
-              setActive((highlighted + step + matches.length) % matches.length)
-            } else if ((event.key === 'Enter' || event.key === 'Tab') && showing) {
+              const next =
+                event.key === 'ArrowDown'
+                  ? (highlighted + 1) % matches.length
+                  : highlighted <= 0
+                    ? matches.length - 1
+                    : highlighted - 1
+              setActive(matches[next].email)
+            } else if (
+              (event.key === 'Enter' || event.key === 'Tab') &&
+              showing &&
+              highlighted >= 0
+            ) {
               event.preventDefault()
               add([matches[highlighted]])
-            } else if (event.key === 'Enter' || event.key === ',' || event.key === ';') {
+            } else if (
+              event.key === 'Enter' ||
+              recipientSeparator(event.key, event.currentTarget)
+            ) {
               if (text.trim()) {
                 event.preventDefault()
                 commit()
@@ -195,7 +241,7 @@ export function RecipientField({
             } else if (event.key === 'Backspace' && !text && chips.length) {
               event.preventDefault()
               const last = chips[chips.length - 1]
-              set(chips.slice(0, -1), format(last))
+              set(chips.slice(0, -1), editableAddress(last))
             } else if (event.key === 'Escape' && showing) {
               event.stopPropagation()
               event.preventDefault()
@@ -216,6 +262,7 @@ export function RecipientField({
             '[&_strong]:text-[13px] [&_strong]:font-medium [&_small]:text-[12px] [&_small]:text-muted absolute z-5',
             'top-[calc(100%+4px)] left-13 w-[min(360px,_calc(100%_-_52px))] p-1 bg-raised border border-solid',
             'border-border-strong rounded-lg shadow-popup',
+            highlighted < 0 && '[&_button:hover]:bg-selected',
           )}
           role="listbox"
           id={listId}
@@ -230,7 +277,9 @@ export function RecipientField({
               className={cn(i === highlighted && 'active')}
               tabIndex={-1}
               onMouseDown={(event) => event.preventDefault()}
-              onMouseMove={() => setActive(i)}
+              onMouseMove={() => {
+                if (!valid(query)) setActive(match.email)
+              }}
               onClick={() => {
                 add([match])
                 input.current?.focus()

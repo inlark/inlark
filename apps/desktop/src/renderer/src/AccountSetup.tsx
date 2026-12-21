@@ -54,7 +54,7 @@ import { api, isDemo } from './api'
 import { queryClient } from './cache'
 import { SegmentedControl } from './SegmentedControl'
 import { chordKeys } from './shortcuts'
-import { FolderMappingEditor, initialFolderChoices, needsFolderReview } from './FolderMappings'
+import { FolderMappingEditor, folderReviewForSetup, initialFolderChoices } from './FolderMappings'
 import { GoogleAppPasswordGuide } from './GoogleAppPasswordGuide'
 import {
   MicrosoftSignInCard,
@@ -594,6 +594,8 @@ export function AccountSetup({
   const [test, setTest] = useState<ConnectionTest>()
   const [review, setReview] = useState<FolderMappingReview>()
   const [choices, setChoices] = useState<FolderMappings>({})
+  /** Only the check for the settings still on screen may proceed to saving the account. */
+  const checkRun = useRef(0)
   const pending = useRef<ConnectInput>(undefined)
   const lookup = useRef(0)
   const form = useRef<HTMLFormElement>(null)
@@ -633,9 +635,13 @@ export function AccountSetup({
   }, [phase])
   const domain = email.split('@')[1] || 'example.com'
   const candidates = discovery?.candidates || []
+  const selected = origin.kind === 'candidate' ? candidates[origin.index] : undefined
 
   /** Any change invalidates an earlier connection check and the message it produced. */
   const changed = (...keys: string[]) => {
+    checkRun.current++
+    if (busy === 'testing') setBusy(undefined)
+    pending.current = undefined
     setTest(undefined)
     setError('')
     if (keys.some((key) => errors[key]))
@@ -674,8 +680,9 @@ export function AccountSetup({
     setOrigin({ kind: 'candidate', index })
     setFields((current) => {
       const next = fieldsFrom(candidate, email.trim())
-      // A username the user already typed is kept, since they know their login best.
-      return current.username && current.username !== email.trim()
+      // Keep a typed login, but don't carry a previous provider's suggested login across.
+      const suggested = selected ? fieldsFrom(selected, email.trim()).username : email.trim()
+      return current.username && current.username !== suggested
         ? { ...next, username: current.username }
         : next
     })
@@ -754,6 +761,19 @@ export function AccountSetup({
     manual()
     setPhase('server')
   }
+  const editAddress = (address: string) => {
+    // A slow lookup for the previous address must never replace what the user just typed.
+    lookup.current++
+    setDiscovering(false)
+    if (!sameAddress(email, address)) {
+      setFields(blankFields(''))
+      setPassword('')
+      setOutgoingPassword('')
+    }
+    setEmail(address)
+    setEmailError('')
+  }
+  const details = { name: name.trim(), senderName: senderName.trim() || undefined, remember }
 
   /**
    * Builds and validates the request, marking any field the schema rejects. With `signedIn`, a
@@ -811,9 +831,7 @@ export function AccountSetup({
               ? { outgoingPassword: passwordFor(current.outgoing.host, outgoingPassword) }
               : {}),
           }),
-      name: name.trim(),
-      ...(senderName.trim() ? { senderName: senderName.trim() } : {}),
-      remember,
+      ...details,
       ...(existing ? { connectionId: existing.connectionId } : {}),
       ...(savedSettings?.folders ? { folders: savedSettings.folders } : {}),
     })
@@ -838,7 +856,8 @@ export function AccountSetup({
     setBusy('connecting')
     setError('')
     try {
-      await api.connect(input)
+      // The label, sender name and storage choice can change during the server check.
+      await api.connect({ ...input, ...latest.current.details })
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
       onDone(
         mode === 'add'
@@ -860,7 +879,12 @@ export function AccountSetup({
       if (pending.current) await connect({ ...pending.current, folders: choices })
       return
     }
-    if (usesMicrosoft(fields)) return microsoftSubmit()
+    // Manual JMAP setup can use a login alone. IMAP also needs the address from the first step.
+    if (fields.protocol === 'imap' && !emailSchema.safeParse(email.trim()).success) {
+      setError('Enter a valid email address.')
+      return
+    }
+    if (usesMicrosoft(fields)) return microsoftSubmit({ fresh: !!otherAccount })
     const input = validate(fields)
     if (!input) return
     if (input.config.protocol === 'jmap') return connect(input)
@@ -958,11 +982,14 @@ export function AccountSetup({
   }
   /** IMAP checks both servers first, so a failure names the server that needs attention. */
   const check = async (input: ConnectInput) => {
+    const run = ++checkRun.current
+    const abandoned = () => gone.current || run !== checkRun.current
     setBusy('testing')
     setError('')
     setTest(undefined)
     try {
       const result = await api.testConnection(input)
+      if (abandoned()) return
       const expired =
         result.incoming.fix === 'microsoftSignIn' || result.outgoing?.fix === 'microsoftSignIn'
       // The sign-in kept with the connection no longer works, so Microsoft is asked again.
@@ -978,27 +1005,17 @@ export function AccountSetup({
         return
       }
       pending.current = input
-      if (result.folders) {
-        // Earlier choices for this connection count as confirmed.
-        const known: FolderMappingReview = {
-          ...result.folders,
-          mappings: { ...result.folders.mappings },
-        }
-        for (const [role, choice] of Object.entries(savedSettings?.folders || {}))
-          known.mappings[role as keyof FolderMappings] = choice && {
-            path: choice.path,
-            source: 'user',
-          }
-        if (needsFolderReview(known)) {
-          setReview(known)
-          setChoices(initialFolderChoices(known))
-          setBusy(undefined)
-          setPhase('folders')
-          return
-        }
+      const review = result.folders && folderReviewForSetup(result.folders, input.folders)
+      if (review) {
+        setReview(review)
+        setChoices(initialFolderChoices(review))
+        setBusy(undefined)
+        setPhase('folders')
+        return
       }
       await connect(input)
     } catch (e) {
+      if (abandoned()) return
       setError(friendlyError(e))
       setBusy(undefined)
     }
@@ -1029,8 +1046,8 @@ export function AccountSetup({
       })
   }, [busy === 'testing', test])
   /** What the form holds now, for work that resumes after a long wait. */
-  const latest = useRef({ fields, validate, check })
-  latest.current = { fields, validate, check }
+  const latest = useRef({ fields, validate, check, details })
+  latest.current = { fields, validate, check, details }
 
   const title =
     mode === 'edit'
@@ -1049,7 +1066,7 @@ export function AccountSetup({
     setSignInProblem(undefined)
     if (busy === 'signingIn') setBusy(undefined)
     setPhase('email')
-    setError('')
+    changed()
   }
   const accountProblem = existing?.outgoingError
     ? 'Sending unavailable: ' + existing.outgoingError
@@ -1108,7 +1125,6 @@ export function AccountSetup({
           ? 'Checking servers…'
           : 'Connecting…'
   const isBusy = discovering || !!busy
-  const selected = origin.kind === 'candidate' ? candidates[origin.index] : undefined
   const failed = test && (!test.incoming.ok || (test.outgoing && !test.outgoing.ok))
   const reviews = certificateReviews(test)
   const trustLabel =
@@ -1218,10 +1234,7 @@ export function AccountSetup({
             }
             value={email}
             error={emailError}
-            onChange={(e) => {
-              setEmail(e.target.value)
-              setEmailError('')
-            }}
+            onChange={(e) => editAddress(e.target.value)}
           />
           <div
             className="setup-lookup flex items-center gap-2 min-h-4.5 mt-3 text-[12px] text-muted"

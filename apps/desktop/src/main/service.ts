@@ -41,6 +41,7 @@ import {
   type Draft,
   type DraftErrorKind,
   type Attachment,
+  type RemoteImageConsent,
   type StagedAttachment,
   type AppEvent,
   type MailProvider,
@@ -152,6 +153,8 @@ type Journal = {
   sendAt?: string
   accepted?: string[]
   rejected?: { email: string; reason: string }[]
+  /** Refused recipients have their own draft now. Filing the original may still need a retry. */
+  rejectedRecovered?: boolean
   /**
    * Only for providers that file their own Sent copy. `appending` is written before APPEND, so
    * a crash in between is recovered as `uncertain` and reconciled by Message-ID before retrying.
@@ -262,6 +265,10 @@ export class MailService {
   private undos = new Map<string, UndoEntry[]>()
   private writes = new Map<string, Promise<unknown>>()
   private busyDrafts = new Set<string>()
+  /** Uploads allow further local edits. Sending and deleting freeze the draft instead. */
+  private draftUploads = new Map<string, Promise<Draft>>()
+  /** Draft IDs are never reused. Ignore stale composer requests after a discard. */
+  private discardedDrafts = new Set<string>()
   /** Timers of messages waiting out their undo window. Only these can still be undone. */
   private holds = new Map<string, ReturnType<typeof setTimeout>>()
   /** The status each held draft had, restored if its send is undone. */
@@ -329,7 +336,7 @@ export class MailService {
         status: 'connecting' as const,
       })),
     )
-    this.localDrafts = new Map((await this.store.read<Draft[]>('drafts', [])).map((d) => [d.id, d]))
+    await this.loadDrafts()
     try {
       this.authCorrections = new Map(
         Object.entries(
@@ -350,6 +357,16 @@ export class MailService {
       const draft = this.localDrafts.get(journal.draftId)
       if (journal.state === 'sent' && draft && (draft.status !== 'sent' || this.hasContent(draft)))
         await this.completeDraft(draft)
+      // The delivery result is durable before the final draft save. A partial send keeps its
+      // original content for recovery, while a refusal leaves the draft editable.
+      if (journal.state === 'partial' && draft && draft.status !== 'sent')
+        this.localDrafts.set(draft.id, { ...draft, status: 'sent' })
+      if (journal.state === 'rejected' && draft?.status === 'sending')
+        this.localDrafts.set(draft.id, {
+          ...draft,
+          status: 'error',
+          error: 'This message was not sent. Review your draft and send again.',
+        })
       if (journal.state === 'preparing') {
         // Submission only starts after `submitting` is durable, so nothing left the device.
         this.journals.delete(journal.draftId)
@@ -466,9 +483,7 @@ export class MailService {
         throw new Error('Wait for drafts and sends to finish before locking.')
       await this.persistDrafts()
       await this.encryption.lock()
-      this.localDrafts = new Map(
-        (await this.store.read<Draft[]>('drafts', [])).map((d) => [d.id, d]),
-      )
+      await this.loadDrafts()
       this.staging = new Map(
         (await this.store.read<StagedAttachment[]>('staging', [])).map((a) => [a.id, a]),
       )
@@ -516,11 +531,18 @@ export class MailService {
   private saveConnections() {
     return this.store.write('connections', this.connections, CONNECTIONS_VERSION)
   }
+  private async loadDrafts() {
+    // The local JSON contains only placeholders for protected drafts, including on older installs.
+    const drafts = await this.store.read<Draft[]>('drafts', [])
+    this.localDrafts = new Map(
+      drafts.map((d) => [d.id, d.encryption === 'encrypt' ? { ...d, locked: true } : d]),
+    )
+  }
   private async persistDrafts() {
     const records: [string, Uint8Array | undefined][] = []
     const saved = [...this.localDrafts.values()].map((draft) => {
       if (draft.encryption !== 'encrypt') return draft
-      if (this.encryption.vault.unlocked && this.protectedLoaded.has(draft.id))
+      if (!draft.locked && this.encryption.vault.unlocked && this.protectedLoaded.has(draft.id))
         records.push(['draft:' + draft.id, Buffer.from(JSON.stringify(draft))])
       return {
         ...draft,
@@ -828,6 +850,10 @@ export class MailService {
     input = { ...input, config: this.microsoftConfig(verifiedCertificates(input.config), session) }
     const id = input.connectionId || randomUUID()
     const previous = this.connections.find((c) => c.id === id)
+    const ensurePresent = () => {
+      if (this.disposed) throw new Error('inlark is closing.')
+      if (!this.connections.some((c) => c.id === id)) throw new Error('This account was removed.')
+    }
     if (previous && previous.config.protocol !== input.config.protocol)
       throw new Error('Remove this account and add it again to change its protocol.')
     const outgoingPassword =
@@ -917,18 +943,21 @@ export class MailService {
         folders,
         accounts,
       }
+      // A slow login must never restore an account the user removed while it was connecting.
+      if (previous) ensurePresent()
       this.connections = [...this.connections.filter((c) => c.id !== id), connection]
       await this.saveConnections()
+      const old = this.providers.get(id)
+      if (old) {
+        old.dispose()
+        await old.close?.()
+      }
+      ensurePresent()
     } catch (error) {
       provider.dispose()
       void provider.close?.()
       if (previous) this.status(id, 'authentication', friendlyError(error))
       throw error
-    }
-    const old = this.providers.get(id)
-    if (old) {
-      old.dispose()
-      await old.close?.()
     }
     this.providers.set(id, provider)
     this.sessionSecrets.set(id, { password: input.password, outgoingPassword, microsoft: session })
@@ -942,6 +971,7 @@ export class MailService {
     }
     this.accounts = [...this.accounts.filter((a) => a.connectionId !== id), ...accounts]
     provider.subscribe((event) => {
+      if (this.disposed || this.providers.get(id) !== provider) return
       if (event.type === 'indexing' && event.accountId && event.indexing) {
         this.accounts = this.accounts.map((a) =>
           a.id === event.accountId
@@ -1125,7 +1155,16 @@ export class MailService {
     return this.editAccount(accountId, () => ({ aliases: aliases.length ? aliases : undefined }))
   }
   disconnect = async (id: string): Promise<void> => {
+    await this.draftWrites
+    if (!this.connections.some((c) => c.id === id)) return
     const accountIds = new Set(this.accounts.filter((a) => a.connectionId === id).map((a) => a.id))
+    // Check every draft before closing the connection or removing any local files.
+    for (const draft of this.localDrafts.values()) {
+      if (!accountIds.has(draft.accountId)) continue
+      if (this.busyDrafts.has(draft.id) || this.filing.has(draft.id))
+        throw new Error('Wait for drafts and sends to finish before removing this account.')
+      this.requireDraftRemoval(draft)
+    }
     const provider = this.providers.get(id)
     provider?.dispose()
     await provider?.close?.()
@@ -1141,6 +1180,7 @@ export class MailService {
         await this.removeMime(key)
       }
     for (const key of accountIds) {
+      this.encryption.clearAttachments(key)
       this.reported.delete(key)
       this.folderShapes.delete(key)
       this.notificationBaseline.delete(key)
@@ -1343,20 +1383,25 @@ export class MailService {
           )
           result.changed += changed.updated.length
           result.failures.push(...changed.failures)
-          if (input.action !== 'destroy')
-            undo.push(undoForUpdated(accountId, plan, changed.updated))
+          const undoable = changed.undoable ?? changed.updated
+          if (input.action !== 'destroy' && undoable.length)
+            undo.push(undoForUpdated(accountId, plan, undoable))
         })
         this.changed(accountId)
       } catch (error) {
         result.failures.push(friendlyError(error))
       }
     }
-    if (undo.length) {
-      result.undoId = randomUUID()
-      this.undos.set(result.undoId, undo)
-      if (this.undos.size > 20) this.undos.delete(this.undos.keys().next().value!)
-    }
+    this.recordUndo(result, undo)
     return result
+  }
+  private recordUndo(result: MutationResult, entries: UndoEntry[]) {
+    const count = entries.reduce((sum, entry) => sum + Object.keys(entry.changes).length, 0)
+    if (!count) return
+    if (count < result.changed) result.undoable = count
+    result.undoId = randomUUID()
+    this.undos.set(result.undoId, entries)
+    if (this.undos.size > 20) this.undos.delete(this.undos.keys().next().value!)
   }
   mutateAll = async (query: MailQuery, action: MailAction): Promise<MutationResult> => {
     if (!['archive', 'trash', 'spam', 'read', 'unread', 'star', 'unstar'].includes(action))
@@ -1400,11 +1445,7 @@ export class MailService {
         total: targets.length,
       })
     }
-    if (combined.length) {
-      result.undoId = randomUUID()
-      this.undos.set(result.undoId, combined)
-      if (this.undos.size > 20) this.undos.delete(this.undos.keys().next().value!)
-    }
+    this.recordUndo(result, combined)
     return result
   }
   undo = async (id: string): Promise<MutationResult> => {
@@ -1554,18 +1595,32 @@ export class MailService {
     }
     return this.saveDraft(draft)
   }
-  saveDraft = (draft: Draft): Promise<Draft> => {
-    const operation = this.draftWrites.then(() => this.saveDraftNow(draft))
+  saveDraft = (draft: Draft): Promise<Draft> => this.queueDraftSave(draft)
+  private queueDraftWrite<T>(write: () => Promise<T>): Promise<T> {
+    const operation = this.draftWrites.then(write)
     this.draftWrites = operation.catch(() => {})
     return operation
   }
-  private async saveDraftNow(draft: Draft): Promise<Draft> {
+  private queueDraftSave(draft: Draft, forSend = false): Promise<Draft> {
+    if (this.discardedDrafts.has(draft.id))
+      return Promise.reject(new Error('This draft was discarded.'))
+    // Check on entry so a later send cannot skip an edit that is already queued.
+    if (!forSend && this.busyDrafts.has(draft.id) && !this.draftUploads.has(draft.id))
+      return Promise.resolve(this.localDrafts.get(draft.id) || draft)
+    return this.queueDraftWrite(() => this.saveDraftNow(draft, forSend))
+  }
+  private async saveDraftNow(draft: Draft, forSend: boolean): Promise<Draft> {
+    if (draft.locked) throw new Error('Unlock the vault and reopen this draft before saving.')
     if (this.protectionTransition) throw new Error('Wait for the vault to finish locking.')
     this.account(draft.accountId)
     const old = this.localDrafts.get(draft.id)
-    if (this.busyDrafts.has(draft.id) || old?.status === 'uncertain' || old?.status === 'sent')
-      return old || draft
-    if (old && old.updatedAt > draft.updatedAt) return old
+    if (old?.status === 'uncertain' || old?.status === 'sent') return old
+    // Unlocking the vault alone does not mean the real content has replaced its placeholder.
+    if (old) this.requireProtectedDraft(old)
+    if (old && old.updatedAt > draft.updatedAt) {
+      if (forSend) throw new Error('This draft has newer edits. Review them before sending.')
+      return old
+    }
     // Server revisions belong to the main process. An edit captured before a sync reply
     // must not restore an ID that we have already replaced and removed from the server.
     // Clearing the link after a conflict is the explicit “Keep both versions” action.
@@ -1585,8 +1640,6 @@ export class MailService {
       !draft.downgradeConfirmed
     )
       throw new Error('Confirm sending or saving this decrypted content without encryption first.')
-    if (old?.encryption === 'encrypt' && draft.encryption !== 'encrypt')
-      this.requireProtectedDraft(old)
     if (draft.encryption === 'encrypt') {
       if (!this.encryption.vault.unlocked)
         throw new Error('Unlock the encryption vault to save this protected draft.')
@@ -1616,6 +1669,13 @@ export class MailService {
       await this.encryption.vault.put('draft:' + draft.id, undefined)
       this.protectedLoaded.delete(draft.id)
     }
+    // Only release detached files once their removal is durable. A replacement draft may
+    // still reference the same staged bytes.
+    const removed = old?.attachments.filter((a) => !draft.attachments.some((b) => b.id === a.id))
+    if (removed?.length)
+      await this.releaseAttachments(removed).catch(() =>
+        this.log('draft-attachment-cleanup-failed'),
+      )
     return draft
   }
   /** Uploads attachments for providers that reference server blobs. Others read staged files. */
@@ -1625,21 +1685,63 @@ export class MailService {
     for (const attachment of draft.attachments) {
       const staged = this.staging.get(attachment.id)
       if (!staged) throw new Error('An attachment is missing. Remove it and attach the file again.')
-      if (!provider.capabilities.blobUpload) {
-        attachments.push({ ...staged, cid: attachment.cid ?? staged.cid })
-        continue
+      // Forwarding a text quote clears the original inline image reference.
+      const item = { ...staged, cid: attachment.cid }
+      if (provider.capabilities.blobUpload) {
+        const data = await this.readStagedAttachment(attachment.id)
+        item.blobId = await provider.upload(account, data, staged.type)
       }
-      const data = await this.readStagedAttachment(attachment.id)
-      const blobId = await provider.upload(account, data, staged.type)
-      attachments.push({ ...staged, blobId })
+      attachments.push(item)
     }
     return { ...draft, attachments }
   }
   syncDraft = async (input: Draft): Promise<Draft> => {
     if (this.protectionTransition) throw new Error('The vault is locking.')
-    if (this.busyDrafts.has(input.id)) return this.localDrafts.get(input.id) || input
-    input = await this.saveDraft(input)
+    if (this.busyDrafts.has(input.id) && !this.draftUploads.has(input.id))
+      return this.localDrafts.get(input.id) || input
+    const saved = await this.saveDraft(input)
+    if (saved.updatedAt > input.updatedAt) return saved
+    input = saved
+    const previous = this.draftUploads.get(input.id)
+    if (previous) {
+      await previous
+      const current = this.localDrafts.get(input.id)
+      if (!current || current.updatedAt !== input.updatedAt || current.status !== 'local')
+        return current || input
+      input = current
+    }
+    // A send or another sync may have claimed this draft while its local save was queued.
+    if (this.busyDrafts.has(input.id) || this.discardedDrafts.has(input.id))
+      return this.localDrafts.get(input.id) || input
     this.busyDrafts.add(input.id)
+    const upload = this.syncDraftNow(input)
+    this.draftUploads.set(input.id, upload)
+    try {
+      return await upload
+    } finally {
+      this.draftUploads.delete(input.id)
+      this.busyDrafts.delete(input.id)
+    }
+  }
+  /** Only the server revision belongs to an older upload once the user has edited again. */
+  private finishDraftSync(original: Draft, result: Draft): Promise<Draft> {
+    return this.queueDraftWrite(async () => {
+      const current = this.localDrafts.get(original.id)
+      if (!current) throw new Error('This draft was discarded.')
+      if (current !== original) {
+        if (result.status !== 'synced' || current.accountId !== original.accountId) return current
+        result = {
+          ...current,
+          serverId: result.serverId,
+          serverFingerprint: result.serverFingerprint,
+        }
+      }
+      this.localDrafts.set(result.id, result)
+      await this.persistDrafts()
+      return result
+    })
+  }
+  private async syncDraftNow(input: Draft): Promise<Draft> {
     let committed: Draft | undefined
     try {
       const { provider, account } = this.provider(input.accountId)
@@ -1682,33 +1784,33 @@ export class MailService {
         true,
         input.encryption === 'encrypt',
       )
+      if (!remote?.keywords.$draft)
+        throw new ProviderError(
+          'conflict',
+          'The new server draft could not be confirmed. Your local copy is safe.',
+        )
       const saved: Draft = {
         ...draft,
         serverId,
-        serverFingerprint: remote ? draftFingerprint(remote) : undefined,
+        serverFingerprint: draftFingerprint(remote),
         status: 'synced',
         error: undefined,
         errorKind: undefined,
       }
       committed = saved
-      this.localDrafts.set(saved.id, saved)
-      await this.persistDrafts()
-      if (input.serverId && input.serverId !== serverId)
+      const latest = await this.finishDraftSync(input, saved)
+      if (latest.accountId === input.accountId && input.serverId && input.serverId !== serverId)
         await this.removePreviousDraft(provider, account, input)
       this.changed(account.id)
-      return saved
+      return this.localDrafts.get(input.id) || latest
     } catch (error) {
-      const saved: Draft = {
-        ...(committed || input),
+      const original = committed || input
+      return this.finishDraftSync(original, {
+        ...original,
         status: 'error',
         error: friendlyError(error),
         errorKind: errorKind(error),
-      }
-      this.localDrafts.set(saved.id, saved)
-      await this.persistDrafts()
-      return saved
-    } finally {
-      this.busyDrafts.delete(input.id)
+      })
     }
   }
   /** Removes a replaced server draft only if nobody else changed it since it was read. */
@@ -1755,10 +1857,10 @@ export class MailService {
     if (draft.encryption === 'encrypt' && this.encryption.vault.unlocked)
       await this.encryption.vault.put('draft:' + draft.id, undefined)
     this.protectedLoaded.delete(draft.id)
-    await this.releaseAttachments(draft)
+    await this.releaseAttachments(draft.attachments)
   }
-  private async releaseAttachments(draft: Draft) {
-    for (const attachment of draft.attachments) {
+  private async releaseAttachments(attachments: StagedAttachment[]) {
+    for (const attachment of attachments) {
       if (
         ![...this.localDrafts.values()].some((d) =>
           d.attachments.some((a) => a.id === attachment.id),
@@ -1773,7 +1875,16 @@ export class MailService {
         this.staging.delete(attachment.id)
       }
     }
-    if (draft.attachments.length) await this.persistStaging()
+    if (attachments.length) await this.persistStaging()
+  }
+  private requireDraftRemoval(draft: Draft) {
+    this.requireProtectedDraft(draft)
+    // Turning off encryption for a draft does not move its staged files out of the vault.
+    if (
+      (this.protectionTransition || !this.encryption.vault.unlocked) &&
+      draft.attachments.some((a) => this.staging.get(a.id)?.blobId?.startsWith('vault:'))
+    )
+      throw new Error('Unlock the vault before removing this draft’s attachments.')
   }
   private async deleteDraftLocal(id: string) {
     const draft = this.localDrafts.get(id)
@@ -1784,12 +1895,29 @@ export class MailService {
       this.protectedLoaded.delete(id)
     }
     this.localDrafts.delete(id)
-    if (draft) await this.releaseAttachments(draft)
+    if (draft) await this.releaseAttachments(draft.attachments)
   }
   deleteDraft = async (id: string) => {
-    if (this.busyDrafts.has(id)) throw new Error('Wait for this draft to finish saving.')
+    const upload = this.draftUploads.get(id)
+    if (this.discardedDrafts.has(id) || (this.busyDrafts.has(id) && !upload))
+      throw new Error('Wait for this draft to finish saving.')
+    this.discardedDrafts.add(id)
+    try {
+      // Wait for the upload to tell us which server revision to discard.
+      if (upload) await upload
+      this.busyDrafts.add(id)
+      await this.draftWrites
+      await this.discardDraft(id)
+    } catch (error) {
+      this.discardedDrafts.delete(id)
+      throw error
+    } finally {
+      this.busyDrafts.delete(id)
+    }
+  }
+  private async discardDraft(id: string) {
     const draft = this.localDrafts.get(id)
-    if (draft?.encryption === 'encrypt') this.requireProtectedDraft(draft)
+    if (draft) this.requireDraftRemoval(draft)
     if (draft?.status === 'uncertain')
       throw new Error('Check this message’s delivery status before deleting the draft.')
     if (draft?.serverId) {
@@ -1901,21 +2029,28 @@ export class MailService {
       sentCopy: pending ? 'pending' : 'filed',
     }
   }
+  /** Reserve before the first await so neither a second send nor a queued sync can take over. */
+  private async reserveSend(input: Draft) {
+    this.busyDrafts.add(input.id)
+    try {
+      const draft: Draft = sendDraftSchema.parse(await this.queueDraftSave(input, true))
+      return { draft, ...this.provider(draft.accountId) }
+    } catch (error) {
+      this.busyDrafts.delete(input.id)
+      throw error
+    }
+  }
   send = (input: Draft): Promise<SendResult> => this.deliver(input)
   /** Sends a draft once. `held` continues a send whose undo window has just ended. */
   private async deliver(input: Draft, held = false): Promise<SendResult> {
     if (this.protectionTransition) throw new Error('The vault is locking.')
-    let draft = sendDraftSchema.parse(input)
-    if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
-      throw new Error('Add at least one recipient.')
-    if (this.busyDrafts.has(draft.id))
+    input = sendDraftSchema.parse(input)
+    if (this.busyDrafts.has(input.id))
       throw new Error('This draft is still saving. Try again in a moment.')
-    const existing = this.journals.get(draft.id)
+    const existing = this.journals.get(input.id)
     if (existing && !resendable.includes(existing.state) && !(held && existing.state === 'held'))
-      return this.reconcile(draft.id)
-    draft = sendDraftSchema.parse(await this.saveDraft(draft))
-    const { provider, account } = this.provider(draft.accountId)
-    this.busyDrafts.add(draft.id)
+      return this.reconcile(input.id)
+    const { draft, provider, account } = await this.reserveSend(input)
     const journal: Journal = {
       draftId: draft.id,
       accountId: draft.accountId,
@@ -2057,18 +2192,13 @@ export class MailService {
    */
   holdSend = async (input: Draft): Promise<HeldSend> => {
     if (this.protectionTransition) throw new Error('The vault is locking.')
-    let draft = sendDraftSchema.parse(input)
-    if (!draft.to.length && !draft.cc.length && !draft.bcc.length)
-      throw new Error('Add at least one recipient.')
-    if (this.busyDrafts.has(draft.id))
+    input = sendDraftSchema.parse(input)
+    if (this.busyDrafts.has(input.id))
       throw new Error('This draft is still saving. Try again in a moment.')
-    const existing = this.journals.get(draft.id)
+    const existing = this.journals.get(input.id)
     if (existing && !resendable.includes(existing.state))
       throw new Error('This message was already sent. Check its status in Drafts.')
-    draft = sendDraftSchema.parse(await this.saveDraft(draft))
-    this.provider(draft.accountId)
-    if (this.busyDrafts.has(draft.id))
-      throw new Error('This draft is still saving. Try again in a moment.')
+    const { draft } = await this.reserveSend(input)
     const seconds = this.settings.undoSendSeconds ?? defaultSettings.undoSendSeconds ?? 0
     const now = Date.now()
     const journal: Journal = {
@@ -2081,7 +2211,6 @@ export class MailService {
     }
     // A held draft counts as busy: autosave can't change it, it can't be deleted, and the
     // vault waits before locking, so the message that leaves is the one the user approved.
-    this.busyDrafts.add(draft.id)
     this.heldStatus.set(draft.id, draft.status)
     this.journals.set(draft.id, journal)
     this.localDrafts.set(draft.id, {
@@ -2287,7 +2416,7 @@ export class MailService {
         if (j.state === 'uncertain') return [{ ...base, state: 'uncertain' }]
         if (j.state === 'unsent')
           return draft && draft.status !== 'sent' ? [{ ...base, state: 'unsent' }] : []
-        if (j.state === 'partial')
+        if (j.state === 'partial' && !j.rejectedRecovered)
           return [
             {
               ...base,
@@ -2297,7 +2426,8 @@ export class MailService {
                 : (j.rejected || []).map((r) => ({ name: '', email: r.email })),
             },
           ]
-        if (j.state === 'sent' && copy) return [{ ...base, state: 'sent' }]
+        if ((j.state === 'sent' || j.state === 'partial') && copy)
+          return [{ ...base, state: 'sent' }]
         return []
       })
   }
@@ -2325,7 +2455,8 @@ export class MailService {
   private requireProtectedDraft(draft: Draft) {
     if (
       draft.encryption === 'encrypt' &&
-      (this.protectionTransition ||
+      (draft.locked ||
+        this.protectionTransition ||
         !this.encryption.vault.unlocked ||
         !this.protectedLoaded.has(draft.id))
     )
@@ -2334,7 +2465,7 @@ export class MailService {
   recoverRejected = async (id: string): Promise<Draft> => {
     const journal = this.journals.get(id)
     const draft = this.localDrafts.get(id)
-    if (journal?.state !== 'partial' || journal.dismissed || !draft)
+    if (journal?.state !== 'partial' || journal.dismissed || journal.rejectedRecovered || !draft)
       throw new Error('There are no refused recipients to recover for this message.')
     this.requireProtectedDraft(draft)
     if (this.busyDrafts.has(id)) throw new Error('Wait for this draft to finish saving.')
@@ -2351,8 +2482,8 @@ export class MailService {
       })
       this.localDrafts.set(recovery.id, recovery)
       if (recovery.encryption === 'encrypt') this.protectedLoaded.add(recovery.id)
-      journal.dismissed = true
       await this.completeDraft(draft)
+      journal.rejectedRecovered = true
       await this.persistJournal()
       return recovery
     } finally {
@@ -2442,7 +2573,11 @@ export class MailService {
   private async attachmentBytes(accountId: string, attachment: Attachment): Promise<Uint8Array> {
     if (attachment.blobId.startsWith('decrypted:')) {
       const data = this.encryption.attachments.get(attachment.blobId)
-      if (!this.encryption.vault.unlocked || data?.accountId !== accountId)
+      if (
+        !data ||
+        data.accountId !== accountId ||
+        (data.encrypted && !this.encryption.vault.unlocked)
+      )
         throw new Error('Unlock and reopen this message to access its attachment.')
       return data.content
     }
@@ -2467,10 +2602,13 @@ export class MailService {
     const bytes = await this.attachmentBytes(accountId, attachment)
     return 'data:' + attachment.type + ';base64,' + Buffer.from(bytes).toString('base64')
   }
-  remoteImage = async (value: string, userInitiated = false): Promise<string | null> =>
-    this.settings.remoteImages || (userInitiated && this.encryption.vault.unlocked)
-      ? remoteImageData(value)
-      : null
+  remoteImage = async (value: string, consent?: RemoteImageConsent): Promise<string | null> => {
+    const allowed =
+      consent === 'encrypted'
+        ? this.encryption.vault.unlocked
+        : consent === 'once' || this.settings.remoteImages
+    return allowed ? remoteImageData(value) : null
+  }
   senderAvatar = async (email: string): Promise<string | null> => {
     if (!this.settings.remoteImages) return null
     return this.senderAvatars.get(email)
@@ -2673,10 +2811,14 @@ export class MailService {
     }
   }
   private async checkConnection(id: string) {
+    const provider = this.providers.get(id)
+    if (!provider) return
+    // A check can outlive removal or reconnection. Discard its counts, alerts and status.
+    const active = () => !this.disposed && this.providers.get(id) === provider
     for (const account of this.accounts.filter((a) => a.connectionId === id)) {
       try {
-        const { provider } = this.provider(account.id)
         const mailboxes = await provider.mailboxes(account)
+        if (!active()) return
         this.unreadCounts.set(
           account.id,
           mailboxes.filter((b) => b.role === 'inbox').reduce((sum, b) => sum + b.unreadEmails, 0),
@@ -2686,6 +2828,7 @@ export class MailService {
           count: [...this.unreadCounts.values()].reduce((sum, n) => sum + n, 0),
         })
         const page = await provider.query(account, { view: 'inbox' }, 0, 25)
+        if (!active()) return
         const authMessages = page.items.flatMap((conversation) => conversation.messages)
         // A burst of normal mail must not hide an authentication email behind the first page.
         let tail = page
@@ -2697,6 +2840,7 @@ export class MailService {
             Date.parse(tail.items.at(-1)!.receivedAt) >= since
           ) {
             const next = await provider.query(account, { view: 'inbox' }, tail.next, 25)
+            if (!active()) return
             authMessages.push(...next.items.flatMap((conversation) => conversation.messages))
             if (next.next !== undefined && next.next <= tail.next) break
             tail = next
@@ -2708,6 +2852,7 @@ export class MailService {
           new Set(mailboxes.filter((box) => box.role === 'inbox').map((box) => box.id)),
         )
         const copiedThread = await this.copyIncomingAuth(provider, account, arrivals)
+        if (!active()) return
         const current = page.items[0]?.receivedAt || new Date().toISOString(),
           previous = this.notificationBaseline.get(account.id)
         const newItems = previous
@@ -2746,6 +2891,7 @@ export class MailService {
         this.folderShapes.set(account.id, shape)
         if (!state || reshaped || this.reported.get(account.id) !== state) this.changed(account.id)
       } catch (error) {
+        if (!active()) return
         // A pause the server asked for is not an outage; the next check tries again.
         if (isProviderError(error, 'rateLimit')) {
           this.log('refresh-paused')
@@ -2760,6 +2906,7 @@ export class MailService {
       .filter(
         (d) =>
           ['local', 'error'].includes(d.status) &&
+          !d.locked &&
           d.identityId &&
           d.errorKind !== 'conflict' &&
           !d.error?.includes('another client') &&
@@ -2768,6 +2915,8 @@ export class MailService {
       )
       .slice(0, 20)
     for (const draft of pending) {
+      // Earlier uploads can take long enough for this draft to be edited, discarded or sent.
+      if (this.localDrafts.get(draft.id) !== draft) continue
       try {
         await this.syncDraft(draft)
       } catch {

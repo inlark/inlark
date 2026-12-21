@@ -5,6 +5,7 @@ import {
   isLeaving,
   leavesList,
   listConversations,
+  nextAfterLoad,
   targetKey,
   withPendingFlags,
   type ListPage,
@@ -139,6 +140,23 @@ describe('actions the window shows before the server confirms them', () => {
       studio1.key,
       personal2.key,
     ])
+  })
+
+  it('uses the newest copy of a conversation even when the later page is older', () => {
+    const updated = conversation('studio', '1', { $seen: true, $flagged: true })
+    const starred = change('star', [['studio', '1']], { answeredAt: 100 })
+    for (const requestedAt of [50, undefined]) {
+      const pages = [page(150, [personal1, updated]), page(requestedAt, [studio1, personal2])]
+      expect(listConversations(pages, [starred], 'inbox')).toEqual([personal1, updated, personal2])
+    }
+  })
+
+  it('steps past removed conversations when the reader reaches the end of a page', () => {
+    const pending = [change('archive', [['personal', '1']])]
+    const pages = [page(10, [personal1, studio1]), page(20, [studio1, personal2])]
+    expect(nextAfterLoad(pages, pending, 'inbox', studio1.key)).toEqual(personal2)
+    expect(nextAfterLoad(pages, pending, 'inbox', 'gone')).toBeUndefined()
+    expect(nextAfterLoad(pages, pending, 'inbox', personal2.key)).toBeUndefined()
   })
 
   it('shows read and star changes in the open conversation until the window has reloaded', () => {

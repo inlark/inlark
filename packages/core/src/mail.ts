@@ -65,15 +65,38 @@ export function mergePages(
   pages: { accountId: string; page: ProviderPage; position: number }[],
   limit: number,
 ): QueryPage {
-  const all = pages
-    .flatMap((p) => p.page.items)
-    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.key.localeCompare(b.key))
-  const items = all.slice(0, limit)
+  // Providers return newest first. Only consume prefixes, preserving their order on ties.
+  const sources = pages.map((p) => ({ ...p, consumed: 0 }))
+  const items: Conversation[] = []
+  while (items.length < limit) {
+    // A server can cap the page size. Its unseen next row could outrank every remaining row.
+    if (
+      sources.some(
+        ({ page, consumed }) => page.next !== undefined && consumed === page.items.length,
+      )
+    )
+      break
+    let newest: (typeof sources)[number] | undefined
+    let latest = -Infinity
+    for (const source of sources) {
+      const item = source.page.items[source.consumed]
+      if (!item) continue
+      // JMAP and IMAP timestamps can represent the same instant with different precision.
+      const time = Date.parse(item.receivedAt)
+      if (!newest || time > latest) {
+        newest = source
+        latest = Number.isNaN(time) ? -Infinity : time
+      }
+    }
+    if (!newest) break
+    items.push(newest.page.items[newest.consumed++])
+  }
   const next: Record<string, number> = {}
-  for (const p of pages) {
-    const consumed = items.filter((i) => i.accountId === p.accountId).length
-    if (consumed < p.page.items.length || p.page.next !== undefined)
-      next[p.accountId] = p.position + consumed
+  for (const { accountId, page, position, consumed } of sources) {
+    if (consumed < page.items.length)
+      next[accountId] = page.positions?.[consumed] ?? position + consumed
+    // A provider can advance over IDs that disappeared while it was fetching the rows.
+    else if (page.next !== undefined) next[accountId] = page.next
   }
   const incomplete = pages.filter((p) => p.page.incomplete).map((p) => p.accountId)
   return {
@@ -110,14 +133,27 @@ export function unlinkedServerDrafts(conversations: Conversation[], local: Draft
     ).values(),
   ].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
 }
+/** Editing a chip must preserve it as one recipient, even for names like “Chen, Maya”. */
+export function editableAddress({ name, email }: Address): string {
+  if (!name) return email
+  const display = /[,;"<>\\]/.test(name) ? '"' + name.replace(/["\\]/g, '\\$&') + '"' : name
+  return display + ' <' + email + '>'
+}
 export function parseAddresses(value: string): Address[] {
-  return (value.match(/(?:[^,;"<]|"[^"]*"|<[^>]*>)+/g) || [])
+  return (value.match(/(?:[^,;"<]|"(?:[^"\\]|\\.)*"|<[^>]*>)+/g) || [])
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
-      const match = s.match(/^(.*?)\s*<([^>]+)>$/)
+      const match = s.match(/^(.*?)\s*<([^<>]+)>$/)
+      const name = match?.[1].trim() || ''
       return {
-        name: match ? match[1].replace(/^"|"$/g, '').trim() : '',
+        name:
+          name.startsWith('"') && name.endsWith('"')
+            ? name
+                .slice(1, -1)
+                .replace(/\\(["\\])/g, '$1')
+                .trim()
+            : name,
         email: match ? match[2].trim() : s,
       }
     })
@@ -125,40 +161,42 @@ export function parseAddresses(value: string): Address[] {
 export function replyRecipients(
   message: Message,
   identities: Identity[],
-  all: boolean,
+  kind: 'reply' | 'replyAll' | 'forward',
 ): { to: Address[]; cc: Address[]; identity?: Identity } {
-  const own = new Set(identities.map((i) => i.email.toLowerCase()))
+  const matchingIdentity = (addresses: Address[]) =>
+    identities.find((i) => addresses.some((a) => a.email.toLowerCase() === i.email.toLowerCase()))
   const identity =
-    identities.find((i) =>
-      message.to.some((a) => a.email.toLowerCase() === i.email.toLowerCase()),
-    ) ||
-    identities.find((i) =>
-      message.cc.some((a) => a.email.toLowerCase() === i.email.toLowerCase()),
-    ) ||
+    matchingIdentity(message.to) ||
+    matchingIdentity(message.cc) ||
+    // A follow-up to our own sent message should keep its original sending address.
+    (kind !== 'forward' && matchingIdentity(message.from)) ||
     identities[0]
+  const seen = new Set(identities.map((i) => i.email.toLowerCase()))
+  const newRecipient = (address: Address) => {
+    const key = address.email.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }
   const sender = message.replyTo.length ? message.replyTo : message.from
-  const to = sender.filter((a) => !own.has(a.email.toLowerCase()))
-  if (!to.length) to.push(...message.to.filter((a) => !own.has(a.email.toLowerCase())))
-  const seen = new Set(to.map((a) => a.email.toLowerCase()))
-  const cc = all
-    ? [...message.to, ...message.cc].filter((a) => {
-        const key = a.email.toLowerCase()
-        if (own.has(key) || seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-    : []
+  const to = sender.filter(newRecipient)
+  if (!to.length) to.push(...message.to.filter(newRecipient))
+  const cc = kind === 'replyAll' ? [...message.to, ...message.cc].filter(newRecipient) : []
   return { to, cc, identity }
 }
 export function mailtoDraft(url: string): Partial<Draft> {
   const parsed = new URL(url)
   if (parsed.protocol !== 'mailto:') throw new Error('Only email links are supported.')
+  // In a mailto URI, "+" is literal, including in addresses such as name+tag.
+  const fields = new URLSearchParams()
+  for (const [name, value] of new URLSearchParams(parsed.search.replace(/\+/g, '%2B')))
+    fields.append(name.toLowerCase(), value)
   return {
-    to: parseAddresses(decodeURIComponent(parsed.pathname)),
-    cc: parseAddresses(parsed.searchParams.get('cc') || ''),
-    bcc: parseAddresses(parsed.searchParams.get('bcc') || ''),
-    subject: parsed.searchParams.get('subject') || '',
-    text: parsed.searchParams.get('body') || '',
+    to: [decodeURIComponent(parsed.pathname), ...fields.getAll('to')].flatMap(parseAddresses),
+    cc: fields.getAll('cc').flatMap(parseAddresses),
+    bcc: fields.getAll('bcc').flatMap(parseAddresses),
+    subject: fields.get('subject') || '',
+    text: fields.get('body') || '',
   }
 }
 export function friendlyError(error: unknown): string {

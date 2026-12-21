@@ -23,10 +23,11 @@ const formats = [
   { value: 'html', label: 'HTML' },
 ] as const
 
-const same = (a: Signatures, b: Signatures) =>
+export const sameSignatures = (a: Signatures, b: Signatures) =>
   Object.keys({ ...a.signatures, ...b.signatures, ...a.htmlSignatures, ...b.htmlSignatures }).every(
     (key) =>
-      (a.signatures[key] ?? '') === (b.signatures[key] ?? '') &&
+      // An absent entry inherits the server signature. An empty entry clears it.
+      a.signatures[key] === b.signatures[key] &&
       !!a.htmlSignatures?.[key] === !!b.htmlSignatures?.[key],
   )
 
@@ -71,7 +72,7 @@ export function SignatureSettings({
   const previous = useRef(new Map<string, Record<Format, string | undefined>>())
   latest.current = values
   const save = async (next: Signatures) => {
-    if (same(next, saved.current)) return
+    if (sameSignatures(next, saved.current)) return
     if (await onSave(next)) {
       saved.current = next
       setSavedKey(edited.current)

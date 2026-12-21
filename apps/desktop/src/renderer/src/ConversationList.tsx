@@ -14,6 +14,7 @@ import type { Account, Conversation, MailAction, View } from '@inlark/core'
 import { Spinner } from '@inlark/ui'
 import { ConversationRow, senderLabel } from './ConversationRow'
 import { day } from './mail-date'
+import { nearListEnd } from './selection'
 import { offersAction } from './view-actions'
 
 export type ConversationListHandle = {
@@ -289,12 +290,7 @@ export function ConversationList({
   }, [queryId])
   const lastVisibleIndex = items.at(-1)?.index
   useEffect(() => {
-    if (
-      lastVisibleIndex !== undefined &&
-      lastVisibleIndex > rows.length - 12 &&
-      hasNextPage &&
-      !isFetchingNextPage
-    )
+    if (nearListEnd(rows.length, lastVisibleIndex) && hasNextPage && !isFetchingNextPage)
       onFetchNextPage()
   }, [lastVisibleIndex, rows.length, hasNextPage, isFetchingNextPage, onFetchNextPage])
 

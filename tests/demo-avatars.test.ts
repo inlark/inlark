@@ -3,6 +3,15 @@ import { demoAccounts, demoAPI } from '../apps/desktop/src/renderer/src/demo'
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('keeps the sample reply in Maya’s conversation and addressed to her', async () => {
+  const [draft] = await demoAPI.drafts()
+  const [original, reply] = await demoAPI.conversation(draft.accountId, draft.replyThreadId!)
+  expect(draft.to[0].name).toBe('Maya Chen')
+  expect(draft.to).toEqual(original.from)
+  expect(reply.id).toBe(draft.serverId)
+  expect(draft.encryptionRequired).toBe(original.security?.encrypted)
+})
+
 describe('demo sender pictures', () => {
   it('uses the initials fallback for Medium instead of an invisible icon', async () => {
     expect(await demoAPI.senderAvatar('digest@medium.com')).toBeNull()

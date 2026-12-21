@@ -1,5 +1,5 @@
 import { cn } from '@inlark/ui'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import {
   ArrowLeft,
@@ -55,7 +55,14 @@ import { AccountMark } from './AccountMark'
 import { HintIconButton } from './HintIconButton'
 import { actionLimit } from './account-limits'
 import { ShortcutHint, useShortcutText } from './shortcuts'
-import { emailBodyHtml, emailSanitizeOptions } from './email-html'
+import {
+  emailBodyHtml,
+  emailSanitizeOptions,
+  inlineContentId,
+  plainAlternative,
+  remoteImageAccess,
+  showAttachment,
+} from './email-html'
 import {
   darkElementLimit,
   darkenFrame,
@@ -243,9 +250,16 @@ export function EmailBody({
   const [adaptive, setAdaptive] = useState(false)
   const adaptiveFrame = useRef(false)
   const [remoteConsentMessage, setRemoteConsentMessage] = useState<string | null>(null)
-  const consentScope = JSON.stringify([message.accountId, message.id])
-  const permitDecryptedRemote = remoteConsentMessage === consentScope
-  const effectiveRemoteImages = message.security?.encrypted ? permitDecryptedRemote : remoteImages
+  const { scope: consentScope, mode: imageMode } = remoteImageAccess(
+    message,
+    remoteImages,
+    remoteConsentMessage,
+  )
+  const bodyWithheld = withheld(message.security)
+  useEffect(() => setRemoteConsentMessage(null), [consentScope, bodyWithheld])
+  const alternative = useMemo(() => plainAlternative(message), [message.text, message.html])
+  const fallback =
+    alternative || message.preview?.trim() || 'No readable message body is available.'
   const [blocked, setBlocked] = useState(false)
   const [frameReady, setFrameReady] = useState(false)
   const [renderIssue, setRenderIssue] = useState<string | null>(null)
@@ -326,18 +340,10 @@ export function EmailBody({
     let active = true
     const run = async () => {
       const template = document.createElement('template')
-      const plain = plainTextHtml(
-        (message.text?.trim() ? message.text : message.preview) ||
-          'No readable message body is available.',
-      )
       template.innerHTML = DOMPurify.sanitize(emailBodyHtml(message), emailSanitizeOptions)
-      if (
-        !template.content.textContent?.trim() &&
-        (message.text?.trim() || message.preview?.trim())
-      )
-        template.innerHTML = DOMPurify.sanitize(plain)
+      const imageOnly = !template.content.textContent?.trim()
       const imageJobs = [...template.content.querySelectorAll('img')].map(async (image) => {
-        const original = image.getAttribute('src') || ''
+        const original = image.getAttribute('src')?.trim() || ''
         image.removeAttribute('src')
         if (
           image.hidden ||
@@ -352,26 +358,36 @@ export function EmailBody({
         image.setAttribute('referrerpolicy', 'no-referrer')
         image.style.maxWidth = '100%'
         try {
-          if (original.startsWith('cid:')) {
+          const cid = inlineContentId(original)
+          if (cid) {
             const attachment = message.attachments?.find(
-              (a) => a.cid?.replace(/^<|>$/g, '') === original.slice(4),
+              (a) => a.cid?.replace(/^<|>$/g, '') === cid,
             )
             if (attachment) image.src = await api.inlineImage(message.accountId, attachment)
             else image.replaceWith(document.createTextNode(image.alt || ''))
-          } else if (/^https?:/.test(original) && effectiveRemoteImages) {
+          } else if (/^https?:/i.test(original) && imageMode !== 'blocked') {
             const source = await api.remoteImage(
               original,
-              !!message.security?.encrypted && permitDecryptedRemote,
+              imageMode === 'automatic' ? undefined : imageMode,
             )
             if (source) image.src = source
             else image.replaceWith(document.createTextNode(image.alt || ''))
-          } else if (/^https?:/.test(original) && active) setBlocked(true)
+          } else {
+            if (/^https?:/i.test(original) && active) setBlocked(true)
+            image.replaceWith(document.createTextNode(image.alt || ''))
+          }
         } catch {
           image.replaceWith(document.createTextNode(image.alt || ''))
         }
       })
       // Tracking pixels were removed synchronously above, so they do not count as images.
       const ownStyling = hasOwnStyling(template.content)
+      // Keep the template intact while images load. A message may consist solely of an image.
+      const content = () => {
+        if (!imageOnly || template.content.querySelector('img[src]')) return template.innerHTML
+        if (!alternative && template.content.textContent?.trim()) return template.innerHTML
+        return DOMPurify.sanitize(plainTextHtml(fallback))
+      }
       const html = () =>
         '<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="' +
         (ownStyling ? 'light' : theme) +
@@ -379,7 +395,7 @@ export function EmailBody({
         sharedStyles +
         (ownStyling ? paperStyles : adaptiveStyles(theme)) +
         '</style></head><body>' +
-        template.innerHTML +
+        content() +
         '</body></html>'
       for (const quote of template.content.querySelectorAll('blockquote')) {
         const details = document.createElement('details'),
@@ -417,7 +433,7 @@ export function EmailBody({
     setCopyStatus('')
     writtenSource.current = null
     setSource('')
-    if (loading) return
+    if (loading || bodyWithheld) return
     void run().catch((cause: unknown) => {
       if (!active) return
       const error =
@@ -427,7 +443,7 @@ export function EmailBody({
     return () => {
       active = false
     }
-  }, [message.id, message.html, message.text, effectiveRemoteImages, theme, loading])
+  }, [consentScope, message.html, message.text, fallback, imageMode, theme, loading, bodyWithheld])
   useEffect(() => {
     if (!source || frameReady || renderIssue) return
     const timeout = window.setTimeout(() => {
@@ -605,24 +621,19 @@ export function EmailBody({
       {blocked && (
         <div className="image-notice flex gap-1.75 items-center text-muted text-[11px] pt-2 pb-4.25 px-0">
           <ImageOff size={13} />
-          {message.security?.encrypted ? (
-            <>
-              <span>
-                Remote images are blocked in encrypted mail, since loading them can show the sender
-                when you read it.
-              </span>
-              <Button
-                size="small"
-                variant="ghost"
-                className="ml-auto -my-1"
-                onClick={() => setRemoteConsentMessage(consentScope)}
-              >
-                Load images
-              </Button>
-            </>
-          ) : (
-            'Remote images are off. You can enable them in Settings.'
-          )}
+          <span>
+            {message.security?.encrypted
+              ? 'Remote images are blocked in encrypted mail, since loading them can show the sender when you read it.'
+              : 'Remote images are off. Loading them can show the sender when you read this message.'}
+          </span>
+          <Button
+            size="small"
+            variant="ghost"
+            className="ml-auto -my-1"
+            onClick={() => setRemoteConsentMessage(consentScope)}
+          >
+            Load images
+          </Button>
         </div>
       )}
       {source && (
@@ -668,8 +679,7 @@ export function EmailBody({
       {!frameReady && !loading && (
         <>
           <div className="email-fallback font-sans text-[15px] leading-[1.7] [overflow-wrap:anywhere] pt-[2px] pb-1 px-0 text-foreground whitespace-pre-wrap">
-            {(message.text?.trim() ? message.text : message.preview?.trim()) ||
-              'No readable message body is available.'}
+            {fallback}
           </div>
           {renderIssue && (
             <details
@@ -1113,8 +1123,7 @@ export function Reader({
               const sender = message.from[0]
               const when = messageDate(message.receivedAt)
               const recipients = [...message.to, ...message.cc].map((a) => a.name || a.email)
-              const attachments =
-                message.attachments?.filter((a) => !a.cid || a.disposition === 'attachment') || []
+              const attachments = message.attachments?.filter(showAttachment) || []
               return (
                 <article
                   className={cn(
@@ -1196,7 +1205,7 @@ export function Reader({
                               : 'to undisclosed recipients'}
                       </span>
                     </button>
-                    {!!message.attachments?.length && !open && (
+                    {attachments.length > 0 && !open && (
                       <Paperclip
                         size={13}
                         className="message-attachment-hint text-muted shrink-0"
@@ -1216,7 +1225,8 @@ export function Reader({
                     >
                       {draft && 'Saved '}
                       <span className="@max-[680px]/mail:hidden">
-                        {when.date} · {when.time}
+                        {when.date}
+                        {when.time && ' · ' + when.time}
                       </span>
                       <span className="hidden @max-[680px]/mail:inline">
                         {shortDate(message.receivedAt)}

@@ -16,7 +16,8 @@ const url = 'http://127.0.0.1:' + port
 const password = randomUUID()
 const run = (args, extra = {}) => {
   const result = spawnSync(runtime, args, { encoding: 'utf8', ...extra })
-  if (result.status) throw new Error(result.stderr || 'Container command failed')
+  if (result.error) throw new Error(result.error.message)
+  if (result.status !== 0) throw new Error(result.stderr || 'Container command failed')
   return result.stdout.trim()
 }
 try {
@@ -156,7 +157,8 @@ try {
       STALWART_TEST_CA: tls + 'ca.crt',
     },
   })
-  process.exitCode = tests.status || 0
+  if (tests.error) throw tests.error
+  process.exitCode = tests.status ?? 1
 } finally {
   // This exact container and its anonymous volumes belong only to this invocation.
   spawnSync(runtime, ['rm', '-f', '-v', name], { stdio: 'ignore' })

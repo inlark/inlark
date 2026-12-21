@@ -9,7 +9,7 @@ import {
   type JmapOptions,
 } from '../packages/jmap/src'
 import { detectAuth } from '../apps/desktop/src/main/auth-detection'
-import { ipcSchemas } from '../packages/core/src'
+import { ipcSchemas, mergePages } from '../packages/core/src'
 const core = 'urn:ietf:params:jmap:core',
   mail = 'urn:ietf:params:jmap:mail',
   submission = 'urn:ietf:params:jmap:submission'
@@ -149,6 +149,41 @@ describe('JMAP provider', () => {
     expect(emailGets.every((c) => !c.args.fetchAllBodyValues)).toBe(true)
     expect(calls.find((c) => c.name === 'Email/query')?.args.collapseThreads).toBe(true)
   })
+  it.each([3, undefined])(
+    'continues past a smaller server page limit with total %s',
+    async (total) => {
+      const ids = ['a', 'b', 'c']
+      const { provider } = fixture({
+        'Email/query': ({ position }) => ({
+          ids: ids.slice(position, position + 2),
+          limit: 2,
+          total,
+        }),
+      })
+      const [account] = await provider.connect()
+      const first = await provider.query(account, { view: 'inbox' })
+      expect(first.next).toBe(2)
+      const last = await provider.query(account, { view: 'inbox' }, first.next)
+      expect(last.items.map((row) => row.id)).toEqual(['thread-c'])
+      expect(last.next).toBeUndefined()
+    },
+  )
+  it('continues a partially consumed unified page after IDs missing from Email/get', async () => {
+    const ids = ['gone', 'a', 'b', 'c']
+    const { provider } = fixture({
+      'Email/query': ({ position }) => ({ ids: ids.slice(position), total: ids.length }),
+      'Email/get': ({ ids }) => ({ list: ids.filter((id: string) => id !== 'gone').map(raw) }),
+    })
+    const [account] = await provider.connect()
+    const page = await provider.query(account, { view: 'inbox' })
+    const first = mergePages([{ accountId: account.id, position: 0, page }], 1)
+    const rest = await provider.query(account, { view: 'inbox' }, first.next![account.id])
+    expect([...first.items, ...rest.items].map((c) => c.id)).toEqual([
+      'thread-a',
+      'thread-b',
+      'thread-c',
+    ])
+  })
   it('normalizes addresses without display names', async () => {
     const { provider } = fixture({
       'Email/get': () => ({
@@ -224,6 +259,39 @@ describe('JMAP provider', () => {
     expect(
       ipcSchemas.stageRemoteAttachments.safeParse([account.id, message.attachments]).success,
     ).toBe(true)
+  })
+  it('keeps unnamed parts the server explicitly lists as attachments', async () => {
+    const file = {
+      blobId: 'file',
+      type: 'application/pdf',
+      size: 12,
+      name: null,
+      disposition: null,
+    }
+    const { provider } = fixture({
+      'Email/get': () => ({
+        list: [
+          {
+            ...raw('report'),
+            bodyStructure: {
+              type: 'multipart/mixed',
+              subParts: [
+                { blobId: 'body', type: 'text/plain' },
+                { ...file, blobId: 'named', name: 'invoice.pdf' },
+                file,
+              ],
+            },
+            attachments: [{ ...file, blobId: 'named' }, file],
+          },
+        ],
+      }),
+    })
+    const [account] = await provider.connect()
+    const [message] = await provider.messages(account, ['report'], true)
+    expect(message.attachments).toEqual([
+      { blobId: 'named', type: 'application/pdf', size: 12, name: 'invoice.pdf' },
+      { blobId: 'file', type: 'application/pdf', size: 12, name: 'attachment' },
+    ])
   })
   it('sends with the name chosen in the app, falling back to the server identity name', async () => {
     const { provider } = fixture({
@@ -456,6 +524,33 @@ describe('JMAP provider', () => {
     expect(result.updated).toEqual([])
     expect(result.failures).toEqual(['bad: forbidden'])
   })
+  it.each(['update', 'destroy'])(
+    'retains confirmed %s results and stops if a later batch fails',
+    async (operation) => {
+      const { provider, calls } = fixture({
+        'Email/set': ({ ifInState, update, destroy }) =>
+          ifInState === 'start'
+            ? {
+                newState: 'next',
+                ...(update ? { updated: { first: null } } : { destroyed: destroy }),
+              }
+            : { methodError: 'stateMismatch' },
+      })
+      const [account] = await provider.connect()
+      provider.capabilities.maxObjectsInSet = 1
+      const ids = ['first', 'second', 'third']
+      const changes = Object.fromEntries(ids.map((id) => [id, { keywords: { $seen: true } }]))
+      const result = await provider.update(
+        account,
+        operation === 'update' ? changes : {},
+        operation === 'destroy' ? ids : [],
+        'start',
+      )
+      expect(calls.map(({ args }) => args.ifInState)).toEqual(['start', 'next'])
+      expect(result.updated).toEqual(['first'])
+      expect(result.failures).toEqual([expect.stringContaining('Mail changed')])
+    },
+  )
   it('accepts same-origin discovery redirects and rejects cross-origin endpoints', async () => {
     const fetch = vi
       .fn()
@@ -616,6 +711,58 @@ describe('JMAP provider', () => {
     expect(get.args.properties).not.toContain('bodyValues')
     expect(get.args.fetchAllBodyValues).toBeUndefined()
     provider.dispose()
+  })
+})
+
+describe('JMAP delivery confirmation', () => {
+  const outgoing = {
+    emailId: 'draft-id',
+    messageId: 'message@example.com',
+    envelope: { from: session.username, to: ['recipient@example.com'] },
+  }
+  const mailboxes = () => ({ list: ['sent', 'drafts'].map((role) => ({ id: role, role })) })
+  it.each([
+    [{}, 'submissionUncertain'],
+    [{ created: { send: { id: {} } } }, 'submissionUncertain'],
+    [{ notCreated: { send: { type: 'invalidRecipients' } } }, 'submissionRejected'],
+  ] as const)('classifies a submission result of %j as %s', async (result, code) => {
+    const { provider, calls } = fixture({
+      'Mailbox/get': mailboxes,
+      'EmailSubmission/set': () => result,
+    })
+    const [account] = await provider.connect()
+    await expect(provider.submit(account, outgoing, 'i')).rejects.toMatchObject({ code })
+    expect(calls.filter(({ name }) => name === 'EmailSubmission/set')).toHaveLength(1)
+  })
+  it('keeps a send unconfirmed if the response ends mid-JSON', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(session))
+      .mockResolvedValueOnce(
+        Response.json({ methodResponses: [['Mailbox/get', mailboxes(), 'm']] }),
+      )
+      .mockResolvedValueOnce(new Response('{"methodResponses":['))
+    const { provider } = fixture({}, undefined, { fetch })
+    const [account] = await provider.connect()
+    await expect(provider.submit(account, outgoing, 'i')).rejects.toMatchObject({
+      code: 'submissionUncertain',
+    })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+  it('requires a submission record to confirm delivery even when the message is in Sent', async () => {
+    const ids: string[] = []
+    const { provider, calls } = fixture({
+      'EmailSubmission/query': () => ({ ids }),
+      'Mailbox/get': mailboxes,
+      'Email/get': () => ({ list: [{ ...raw(outgoing.emailId), mailboxIds: { sent: true } }] }),
+    })
+    const [account] = await provider.connect()
+    expect(await provider.submissionExists(account, outgoing)).toBe(false)
+    expect(calls[0].args.filter).toEqual({ emailIds: [outgoing.emailId] })
+    ids.push('')
+    expect(await provider.submissionExists(account, outgoing)).toBe(false)
+    ids[0] = 'submission-id'
+    expect(await provider.submissionExists(account, outgoing)).toBe(true)
   })
 })
 
@@ -897,8 +1044,10 @@ describe('JMAP request budget', () => {
       const page = await provider.query(account, { view: 'inbox' })
       expect(page.items[0].messages.map((m) => m.id).sort()).toEqual(['1', '2'])
       expect(await provider.conversationMetadata(account, ['thread-1'])).toHaveLength(2)
+      const hints = await provider.encryptionHints(account, 'sender@example.com')
+      expect(hints.map((hint) => hint.message.id)).toEqual(['1'])
       // An advertised limit is honored before sending; a refused request is split after.
-      expect(perRequest.filter((n) => n > 1)).toHaveLength(status === 'advertised' ? 0 : 2)
+      expect(perRequest.filter((n) => n > 1)).toHaveLength(status === 'advertised' ? 0 : 3)
     }
   })
   it('loads the threads of a mutation in one request', async () => {
@@ -922,6 +1071,35 @@ describe('JMAP request budget', () => {
     ])
     expect(stateChanges('event: state\ndata: {not json', 'c')).toEqual([{ type: 'changed' }])
     expect(stateChanges('event: ping\ndata: {"interval":30}', 'c')).toEqual([])
+  })
+  it('keeps state changes separate when CRLF line endings straddle stream chunks', async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        for (const chunk of [
+          'event: state\r\ndata: {"@type":"StateChange","changed":{"a":{"Email":"s1"}}}\r\n\r',
+          '\nevent: state\r\ndata: {"@type":"StateChange","changed":{"a":{"Email":"s2"}}}\r\n\r\n',
+        ])
+          controller.enqueue(encoder.encode(chunk))
+        controller.close()
+      },
+    })
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ ...session, eventSourceUrl: 'https://mail.example/events' }),
+      )
+      .mockResolvedValueOnce(new Response(stream))
+    const { provider } = fixture({}, undefined, { fetch })
+    await provider.connect()
+    const listener = vi.fn()
+    provider.subscribe(listener)
+    try {
+      await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2))
+      expect(listener.mock.calls.map(([event]) => event.emailState)).toEqual(['s1', 's2'])
+    } finally {
+      provider.dispose()
+    }
   })
 })
 describe('JMAP request pacing', () => {

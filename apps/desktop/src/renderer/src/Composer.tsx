@@ -214,12 +214,16 @@ export function Composer({
       ? { ready: true, label: recipient.confirmed ? 'Encrypted · verified key' : 'Encrypted' }
       : { ready: false, label: 'Can’t encrypt · ' + recipientProblems[recipient.status] }
   }
-  const locked =
+  const checking = draft.status === 'uncertain'
+  const unavailable =
     sending ||
     changingFrom ||
-    draft.status === 'uncertain' ||
+    draft.status === 'sending' ||
     draft.status === 'sent' ||
     (draft.encryption === 'encrypt' && vault.data?.vault !== 'unlocked')
+  // An unconfirmed message is read-only, but its delivery can still be checked.
+  const locked = unavailable || checking
+  const canSubmit = !unavailable && account.status === 'connected'
   const lockedRef = useRef(locked)
   lockedRef.current = locked
   // A failed send is kept apart from the draft, so a later autosave can't clear the explanation.
@@ -416,13 +420,12 @@ export function Composer({
         earlierPlaintext: mode === 'encrypt' && persisted.current,
       })
   }
-  const send = async () => {
-    if (locked || account.status !== 'connected') return
+  const readyToSend = () => {
     const fields = ['to', 'cc', 'bcc'] as const
     if (!fields.some((field) => latest.current[field].length)) {
       notify('Add a recipient before sending.', 'error')
       document.getElementById('compose-to')?.focus()
-      return
+      return false
     }
     // Point at the address to fix; its chip is already marked in red.
     const field = fields.find((name) => latest.current[name].some((a) => !validAddress(a.email)))
@@ -431,18 +434,18 @@ export function Composer({
       notify('“' + (invalid.email || invalid.name) + '” isn’t a valid email address.', 'error')
       if (field === 'to') document.getElementById('compose-to')?.focus()
       else focusRecipient(field)
-      return
+      return false
     }
     if (!latest.current.identityId || senderMissing) {
       notify('Choose the address to send this message from.', 'error')
       document.getElementById('compose-from')?.focus()
-      return
+      return false
     }
     // Encryption is never dropped to send; the bar above the message explains what to fix.
     if (latest.current.encryption === 'encrypt' && encryptionReady.data) {
       if (!encryptionReady.data.senderReady) {
         notify('Encryption isn’t ready for this address. Fix it, or stop encrypting.', 'error')
-        return
+        return false
       }
       if (blocked.length) {
         notify(
@@ -451,26 +454,30 @@ export function Composer({
             '. Review their keys, or stop encrypting.',
           'error',
         )
-        return
+        return false
       }
     }
+    return true
+  }
+  const send = async () => {
+    if (!canSubmit || (!checking && !readyToSend())) return
     setSending(true)
     setSendError(undefined)
     try {
       await sync.current
-      await localSaveDraft(latest.current)
-      // With undo send on, the message waits in the main process and the composer closes now.
-      // Checking an unconfirmed delivery never waits: it must not send anything new.
-      if (latest.current.status !== 'uncertain' && undoSendDelay(settings) > 0) {
-        await api.holdSend(latest.current)
-        onSaved()
-        onClose()
-        return
+      const current = latest.current
+      const checkOnly = checking || current.status === 'uncertain'
+      if (!checkOnly) {
+        await localSaveDraft(current)
+        // With undo send on, the message waits in the main process and the composer closes now.
+        if (undoSendDelay(settings) > 0) {
+          await api.holdSend(current)
+          onSaved()
+          onClose()
+          return
+        }
       }
-      const result =
-        latest.current.status === 'uncertain'
-          ? await api.reconcile(latest.current.id)
-          : await api.send(latest.current)
+      const result = checkOnly ? await api.reconcile(current.id) : await api.send(current)
       if (result.status === 'sent' || result.status === 'partial') {
         notify(sentMessage(result))
         await localDeleteDraft(latest.current.id).catch(() =>
@@ -488,11 +495,19 @@ export function Composer({
       }
     } catch (error) {
       notify(friendlyError(error), 'error')
-      setState('Not sent · draft preserved')
-      const saved = await api
+      setState(checking ? 'Delivery unconfirmed' : 'Not sent · draft preserved')
+      const stored = await api
         .drafts()
         .then((values) => values.find((d) => d.id === latest.current.id))
         .catch(() => undefined)
+      // Validation or storage can fail before the latest edits reach the main process.
+      // Only a delivery already underway or completed takes precedence over newer work.
+      const saved =
+        stored &&
+        (['sent', 'sending', 'uncertain'].includes(stored.status) ||
+          stored.updatedAt >= latest.current.updatedAt)
+          ? stored
+          : undefined
       if (saved?.status === 'sent') {
         notify('Delivery confirmed.')
         onSaved()
@@ -579,7 +594,7 @@ export function Composer({
     send: {
       ignoreInputs: ignoreInputsForCommand,
       run: () => void send(),
-      enabled: !linkOpen && !discardOpen && !sending && !changingFrom,
+      enabled: !linkOpen && !discardOpen && canSubmit,
     },
     attachFiles: {
       run: () => void attachFiles(),
@@ -998,7 +1013,7 @@ export function Composer({
               variant="primary"
               className="min-h-9 gap-2 px-3.5 text-[13px]"
               onClick={() => void send()}
-              disabled={sending || changingFrom || account.status !== 'connected'}
+              disabled={!canSubmit}
             >
               {sending ? (
                 <Spinner size={14} />

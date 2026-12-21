@@ -111,6 +111,44 @@ describe('authenticated vault', () => {
     await expect(newer.init()).rejects.toThrow('preserved')
     expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(2)
   })
+  it('reopens a vault with a multi-megabyte attachment', async () => {
+    const path = join(await directory(), 'vault.json')
+    const storage = {
+      available: () => true,
+      wrap: (s: string) => Buffer.from(s).toString('base64'),
+      unwrap: (s: string) => Buffer.from(s, 'base64').toString(),
+    }
+    const vault = new Vault(path, storage)
+    await vault.create()
+    const attachment = Buffer.alloc(6 * 1024 * 1024, 42)
+    await vault.put('attachment:1', attachment)
+    await expect(
+      vault.putMany([
+        ['attachment:1', undefined],
+        ['attachment:2', new Uint8Array(135_000_001)],
+      ]),
+    ).rejects.toThrow('too large')
+    await vault.lock()
+    const restored = new Vault(path, storage)
+    await restored.init()
+    await restored.unlock()
+    expect(restored.read('attachment:1')?.equals(attachment)).toBe(true)
+  })
+  it('rejects invalid base64 lengths, characters and padding before unlocking', async () => {
+    const path = join(await directory(), 'vault.json')
+    const vault = new Vault(path, {
+      available: () => true,
+      wrap: (s) => s,
+      unwrap: (s) => s,
+    })
+    await vault.create()
+    const doc = JSON.parse(await readFile(path, 'utf8'))
+    for (const encoded of ['AQ=', 'a%bc', 'aaaa===a', 'a===', '=a==']) {
+      doc.records.check.data = encoded
+      await writeFile(path, JSON.stringify(doc))
+      await expect(new Vault(path).init()).rejects.toThrow('preserved')
+    }
+  })
   it('uses fresh nonces and serializes concurrent snapshots without dropping records', async () => {
     const path = join(await directory(), 'vault.json'),
       vault = new Vault(path, {

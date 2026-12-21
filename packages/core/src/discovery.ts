@@ -215,19 +215,15 @@ async function jmapWellKnown(context: Context, domain: string): Promise<Discover
     response.status === 401 || (response.status === 200 && hasCapabilities(response.body))
   if (!evidence) return []
   // The provider only authenticates to the configured origin, so show where the redirects ended.
-  const serverUrl = url.pathname === '/.well-known/jmap' ? url.origin : url.toString()
+  const serverUrl =
+    url.pathname === '/.well-known/jmap' && !url.search ? url.origin : url.toString()
   if (!serverUrlSchema.safeParse(serverUrl).success) return []
   return [{ protocol: 'jmap', source: 'jmap-well-known', serverUrl, username: context.email }]
 }
 function hasCapabilities(body: string): boolean {
   try {
-    const session: unknown = JSON.parse(body)
-    return (
-      typeof session === 'object' &&
-      session !== null &&
-      typeof (session as { capabilities?: unknown }).capabilities === 'object' &&
-      (session as { capabilities?: unknown }).capabilities !== null
-    )
+    const capabilities: unknown = JSON.parse(body)?.capabilities
+    return typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
   } catch {
     return false
   }

@@ -58,6 +58,9 @@ const contentId = (part: BodyPart) => part.id?.replace(/^<|>$/g, '') || undefine
 
 export function leaves(part?: BodyPart): BodyPart[] {
   if (!part) return []
+  // IMAP also describes the contents of attached messages. Like the full MIME parser,
+  // descend into a forwarded message only when it is explicitly shown inline.
+  if (part.type === 'message/rfc822' && part.disposition !== 'inline') return [part]
   if (part.childNodes?.length) return part.childNodes.flatMap(leaves)
   return [part]
 }
@@ -70,7 +73,7 @@ export function isAttachmentPart(part: BodyPart): boolean {
   if (part.disposition === 'attachment') return true
   if (isText(part) && !filename(part)) return false
   // Inline images referenced by Content-ID are part of the body, not attachments.
-  if (part.disposition === 'inline' && contentId(part)) return false
+  if (part.type.startsWith('image/') && contentId(part)) return false
   return !!filename(part) || !isText(part)
 }
 export function hasAttachment(structure?: BodyPart): boolean {
@@ -121,7 +124,7 @@ function withoutHiddenBlocks(value: string): string {
   let match: RegExpExecArray | null
   while ((match = opening.exec(value))) {
     visible.push(value.slice(start, match.index), ' ')
-    const closing = new RegExp('</' + match[1] + '>', 'gi')
+    const closing = new RegExp('</' + match[1] + '\\s*>', 'gi')
     closing.lastIndex = opening.lastIndex
     // Do not retry the suffix for every unmatched opener, or show truncated CSS/JS.
     if (!closing.exec(value)) return visible.join('')
@@ -132,28 +135,39 @@ function withoutHiddenBlocks(value: string): string {
   return visible.join('')
 }
 
+const previewEntities: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  apos: "'",
+  quot: '"',
+}
+function previewEntity(raw: string, name: string) {
+  if (!name.startsWith('#')) return previewEntities[name.toLowerCase()]
+  const point = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+  if (!point || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return raw
+  return String.fromCodePoint(point)
+}
+
 export function previewText(value: string, html = false): string {
   // Opening a message supplies the full body. Bound work here for every caller,
   // before any HTML processing, entity decoding, or line splitting.
   value = value.slice(0, previewInputLimit)
-  if (value.includes('-----BEGIN PGP MESSAGE-----')) return ''
+  const armor = '-----BEGIN PGP MESSAGE-----'
+  if (value.includes(armor)) return ''
   const text = html
     ? withoutHiddenBlocks(value)
         .replace(/<[^<>]*>/g, ' ')
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/&amp;/gi, '&')
-        .replace(/&lt;/gi, '<')
-        .replace(/&gt;/gi, '>')
-        .replace(/&#39;|&apos;/gi, "'")
-        .replace(/&quot;/gi, '"')
+        .replace(/&(nbsp|amp|lt|gt|apos|quot|#\d+|#x[\da-f]+);/gi, previewEntity)
     : value
-  return text
+  const preview = text
     .split(/\r?\n/)
     .filter((line) => !/^\s*>/.test(line))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, previewLength)
+  return preview.includes(armor) ? '' : preview.slice(0, previewLength)
 }
 
 export const metadataQuery = {

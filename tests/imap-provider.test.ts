@@ -172,6 +172,40 @@ describe('IMAP TLS policy', () => {
     await expect(port.download(3, '1', 100)).rejects.toMatchObject({ code: 'notFound' })
     expect(await port.source(3, 100)).toBeUndefined()
   })
+  it('requires an explicit message count before reporting an empty folder', async () => {
+    const port = new ImapFlowPort({ ...config.incoming, password: 'x' }, 'command')
+    vi.spyOn((port as any).client, 'status')
+      .mockResolvedValueOnce({ path: 'Projects', unseen: 0 })
+      .mockResolvedValueOnce({ path: 'Projects', messages: 0, unseen: 0 })
+    await expect(port.status('Projects')).rejects.toMatchObject({ code: 'command' })
+    expect(await port.status('Projects')).toMatchObject({ messages: 0 })
+  })
+  it('distinguishes a refused UID search from a successful empty result', async () => {
+    const port = new ImapFlowPort({ ...config.incoming, password: 'x' }, 'command')
+    vi.spyOn((port as any).client, 'search')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce([])
+    await expect(port.search({ all: true })).rejects.toMatchObject({ code: 'command' })
+    expect(await port.search({ all: true })).toEqual([])
+  })
+  it('saves a named text part in its original charset while still decoding the transfer encoding', async () => {
+    const port = new ImapFlowPort({ ...config.incoming, password: 'x' }, 'command')
+    const client = (port as any).client
+    client.mailbox = { path: 'INBOX' }
+    const original = Buffer.from('Grüße', 'latin1')
+    const headers =
+      'Content-Type: text/plain; charset=iso-8859-1; name=notes.txt\r\n' +
+      'Content-Transfer-Encoding: base64\r\n\r\n'
+    vi.spyOn(client, 'fetchOne').mockResolvedValue({
+      uid: 3,
+      bodyParts: new Map([
+        ['2.mime', Buffer.from(headers)],
+        ['2', Buffer.from(original.toString('base64'))],
+      ]),
+    })
+    expect(await port.download(3, '2', 100)).toEqual(new Uint8Array(original))
+    expect(new TextDecoder().decode((await port.text(3, '2', 100)).content)).toBe('Grüße')
+  })
 })
 
 describe('ImapFlow adapter on the wire', () => {
@@ -432,6 +466,24 @@ describe('IMAP indexing and reading', () => {
     expect(new Set(seen).size).toBe(6)
     expect(seen).toEqual(['M11', 'M10', 'M9', 'M8', 'M7', 'M6'])
   })
+  it('retains only pending historical UIDs, including a failed batch that must be retried', async () => {
+    for (let i = 0; i < 13; i++) server.deliver('INBOX', { subject: 'Mail ' + i })
+    const p = await connected({
+      timing: { initialBatch: 5, historicalBatch: 5, previews: 0, fullReconcileMs: -1 },
+    })
+    await sync(p)
+    await (p as any).historicalBatch()
+    const pending = (p as any).uidLists as Map<string, number[]>
+    expect([...pending.values()]).toEqual([[1, 2, 3]])
+    server.hooks.set('FETCH:before', () => {
+      throw new ProviderError('network', 'Interrupted')
+    })
+    await expect((p as any).historicalBatch()).rejects.toThrow('Interrupted')
+    await historical(p)
+    await sync(p)
+    expect((await p.query(account, { view: 'inbox' })).total).toBe(13)
+    expect(pending.size).toBe(0)
+  })
   it('groups a conversation across folders by Message-ID and References, never by subject alone', async () => {
     server.deliver('INBOX', {
       messageId: 'root@x',
@@ -499,6 +551,35 @@ describe('IMAP indexing and reading', () => {
     )
     expect(await p.messages(account, [before.messages[0].id])).toEqual([])
   })
+  it('recovers when the server rebuilds a folder after a search but before its first sync', async () => {
+    const uid = server.deliver('INBOX', { subject: 'Old' })
+    const p = await connected()
+    expect((await p.query(account, { view: 'inbox', subject: 'Old' })).total).toBe(1)
+    server.remove('INBOX', uid)
+    server.resetUidValidity('INBOX')
+    server.deliver('INBOX', { subject: 'New' })
+    await sync(p)
+    expect((await p.query(account, { view: 'inbox' })).items.map((c) => c.subject)).toEqual(['New'])
+  })
+  it('stops historical indexing and requests a fresh sync when UIDs change mid-backfill', async () => {
+    for (let i = 0; i < 6; i++) server.deliver('INBOX', { subject: 'Mail ' + i })
+    const p = await connected()
+    await sync(p)
+    const port = server.commandPorts[0]
+    const stale = await port.status('INBOX')
+    server.resetUidValidity('INBOX')
+    const request = vi.spyOn(p, 'requestSync')
+    const changed = vi.fn()
+    p.subscribe((e) => e.type === 'changed' && e.historical && changed())
+    expect(await (p as any).historicalBatch()).toBe(false)
+    expect(request).toHaveBeenCalledWith('all')
+    expect(changed).not.toHaveBeenCalled()
+    // STATUS can lag behind SELECT. The next sync must select again regardless of the counts.
+    vi.spyOn(port, 'status').mockResolvedValueOnce(stale)
+    await sync(p)
+    await historical(p)
+    expect((await p.query(account, { view: 'inbox' })).total).toBe(6)
+  })
   it('notices messages expunged by another client', async () => {
     const uid = server.deliver('INBOX', { messageId: 'a@x', subject: 'A', date: at(1) })
     server.deliver('INBOX', { messageId: 'b@x', subject: 'B', date: at(2) })
@@ -517,6 +598,23 @@ describe('IMAP indexing and reading', () => {
     server.setFlags('INBOX', uid, ['\\Seen'])
     await sync(p)
     expect((await p.query(account, { view: 'inbox' })).items[0].unread).toBe(false)
+  })
+  it('compares flags in a mailbox without modseqs even on a CONDSTORE connection', async () => {
+    const uid = server.deliver('INBOX', { subject: 'Test' })
+    const p = await connected()
+    const port = server.commandPorts[0]
+    const select = port.select.bind(port)
+    vi.spyOn(port, 'select').mockImplementation(async (path) => ({
+      ...(await select(path)),
+      highestModseq: undefined,
+    }))
+    await sync(p)
+    server.setFlags('INBOX', uid, ['\\Seen', '\\Flagged'])
+    await sync(p)
+    expect((await p.query(account, { view: 'inbox' })).items[0]).toMatchObject({
+      unread: false,
+      starred: true,
+    })
   })
   describe('read and starred state on a server without CONDSTORE', () => {
     // Every flag is compared for the newest three messages only, or six on a full comparison.
@@ -581,6 +679,25 @@ describe('IMAP indexing and reading', () => {
       await sync(p)
       expect(await flagsOf(p, uids[0])).toEqual([])
       expect(await flagsOf(p, uids[11])).toEqual(['\\Flagged'])
+    })
+
+    it('does not count an expunge check as a full flag comparison', async () => {
+      vi.useFakeTimers()
+      try {
+        server.setFlags('INBOX', uids[11], ['\\Seen'])
+        const p = await connected({ timing: { ...timing, fullReconcileMs: 1000 } })
+        await sync(p)
+        await historical(p)
+        server.setFlags('INBOX', uids[0], ['\\Flagged'])
+        await vi.advanceTimersByTimeAsync(600)
+        server.remove('INBOX', uids[11])
+        await sync(p)
+        await vi.advanceTimersByTimeAsync(500)
+        await sync(p)
+        expect(await flagsOf(p, uids[0])).toEqual(['\\Flagged'])
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('follows a star in the Inbox as soon as the server announces it', async () => {
@@ -659,6 +776,24 @@ describe('IMAP indexing and reading', () => {
     const bytes = await p.download(account, message.attachments![0])
     expect(new TextDecoder().decode(bytes)).toBe('pdf')
   })
+  it('includes new matches in a repeated search as soon as the folder syncs', async () => {
+    const p = await connected()
+    await sync(p)
+    const query = { view: 'inbox', subject: 'Invoice' } as const
+    expect((await p.query(account, query)).total).toBe(0)
+    server.deliver('INBOX', { subject: 'Invoice' })
+    await sync(p)
+    expect((await p.query(account, query)).total).toBe(1)
+  })
+  it('closes the IDLE connection if the account disconnects during SELECT', async () => {
+    const p = await connected()
+    server.hooks.set('SELECT:before', () => p.dispose())
+    const idle = (p as any).idleLoop()
+    const closed = vi.fn()
+    server.ports.at(-1)!.on('close', closed)
+    await idle
+    expect(closed).toHaveBeenCalledOnce()
+  })
   it('picks up new Inbox mail announced on the IDLE connection', async () => {
     const p = await connected({
       background: true,
@@ -675,6 +810,22 @@ describe('IMAP indexing and reading', () => {
       ]),
     )
     expect(changed).toHaveBeenCalled()
+  })
+  it('keeps refreshing other folders while new Inbox mail keeps arriving', async () => {
+    vi.useFakeTimers()
+    try {
+      const p = await connected({ background: true, timing: { reconcileMs: 1000, previews: 0 } })
+      await vi.advanceTimersByTimeAsync(0)
+      server.deliver('Archive', { subject: 'Filed elsewhere' })
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(300)
+        server.deliver('INBOX', { subject: 'New ' + i })
+      }
+      await vi.advanceTimersByTimeAsync(100)
+      expect((await p.query(account, { view: 'archive' })).total).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('reconnects the command connection after it drops', async () => {
     server.deliver('INBOX', { messageId: 'a@x', subject: 'A', date: at(1) })
@@ -695,6 +846,42 @@ describe('IMAP indexing and reading', () => {
 describe('IMAP list codes and links', () => {
   const previews = { sentCopyGraceMs: 0, initialBatch: 5, historicalBatch: 5, previews: 5 }
   const rows = async (p: ImapProvider) => (await p.query(account, { view: 'inbox' })).items
+  it('lets a reader open between batches of previews, then finishes the backlog', async () => {
+    server.deliver('INBOX', { subject: 'Open me', text: 'Ready to read' })
+    const p = await connected({ timing: previews })
+    await sync(p)
+    const [existing] = await rows(p)
+    const port = server.commandPorts[0]
+    const source = vi.spyOn(port, 'source')
+    const text = port.text.bind(port)
+    let opening!: ReturnType<typeof p.conversation>
+    const preview = vi.spyOn(port, 'text').mockImplementationOnce(async (...args) => {
+      opening = p.conversation(account, existing.id)
+      // Let the reader queue its request while this body part is still arriving.
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      return text(...args)
+    })
+    for (let i = 0; i < 15; i++) server.deliver('INBOX', { subject: 'Mail ' + i, text: 'New ' + i })
+    await sync(p)
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledTimes(15))
+    const [opened] = await opening
+    expect(opened.text?.trim()).toBe('Ready to read')
+    const before = preview.mock.invocationCallOrder.filter(
+      (n) => n < source.mock.invocationCallOrder[0],
+    )
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.length).toBeLessThanOrEqual(5)
+    await vi.waitFor(async () => expect((await rows(p)).every((c) => c.preview)).toBe(true))
+  })
+  it('does not download body parts when preview fetching is disabled', async () => {
+    server.deliver('INBOX', { subject: 'Existing', text: 'Old mail' })
+    const p = await connected({ timing: { previews: 0 } })
+    const text = vi.spyOn(server.commandPorts[0], 'text')
+    await sync(p)
+    server.deliver('INBOX', { subject: 'Arrival', text: 'New mail' })
+    await sync(p)
+    expect(text).not.toHaveBeenCalled()
+  })
   it('finds a code or link with the preview it downloads, and keeps it in the index', async () => {
     server.deliver('INBOX', {
       messageId: 'code@x',
@@ -845,6 +1032,12 @@ describe('IMAP organization', () => {
     const [conversation] = (await p.query(account, { view: 'inbox' })).items
     return conversation.messages[0]
   }
+  async function archiveMessages(p: ImapProvider, ids: string[]) {
+    const boxes = await p.mailboxes(account)
+    const [inbox, archive] = ['inbox', 'archive'].map((r) => boxes.find((b) => b.role === r)!.id)
+    const change = { mailboxes: { [inbox]: false, [archive]: true } }
+    return p.update(account, Object.fromEntries(ids.map((id) => [id, change])))
+  }
   it('moves with MOVE and keeps the message ID through the confirmed move', async () => {
     server.deliver('INBOX', { messageId: 'a@x', subject: 'A', date: at(1) })
     const p = await connected()
@@ -852,10 +1045,12 @@ describe('IMAP organization', () => {
     const boxes = await p.mailboxes(account)
     const inbox = boxes.find((b) => b.role === 'inbox')!.id
     const archive = boxes.find((b) => b.role === 'archive')!.id
+    server.commands.length = 0
     const result = await p.update(account, {
       [message.id]: { mailboxes: { [inbox]: false, [archive]: true } },
     })
     expect(result).toEqual({ updated: [message.id], failures: [] })
+    expect(server.commands).toEqual(['SELECT', 'MOVE'])
     expect(server.box('Archive').messages).toHaveLength(1)
     const [moved] = await p.messages(account, [message.id])
     expect(moved.mailboxIds).toEqual({ [archive]: true })
@@ -869,6 +1064,139 @@ describe('IMAP organization', () => {
     const [inbox, archive] = ['inbox', 'archive'].map((r) => boxes.find((b) => b.role === r)!.id)
     await p.update(account, { [message.id]: { mailboxes: { [inbox]: false, [archive]: true } } })
     expect((await p.messages(account, [message.id]))[0].mailboxIds).toEqual({ [archive]: true })
+  })
+  it('only considers newly assigned destination UIDs when moving without UIDPLUS', async () => {
+    server.capabilities.delete('UIDPLUS')
+    server.deliver('INBOX', { messageId: 'a@x', subject: 'A', text: 'Moved' })
+    const p = await connected()
+    const message = await inboxMessage(p)
+    // Not yet indexed, so a header search alone cannot tell these copies apart.
+    server.deliver('Archive', { messageId: 'a@x', subject: 'A', text: 'Other' })
+    server.commands.length = 0
+    expect(await archiveMessages(p, [message.id])).toEqual({ updated: [message.id], failures: [] })
+    expect(server.commands.filter((c) => c === 'STATUS')).toHaveLength(1)
+    expect((await p.messages(account, [message.id], true))[0].text?.trim()).toBe('Moved')
+  })
+  it('withholds Undo for duplicate Message-IDs while verifying a unique move in the same batch', async () => {
+    server.capabilities.delete('UIDPLUS')
+    for (const [i, id] of ['same@x', 'same@x', 'unique@x'].entries())
+      server.deliver('INBOX', { messageId: id, subject: 'Mail ' + i, date: at(i) })
+    const p = await connected()
+    await sync(p)
+    const messages = (await p.query(account, { view: 'inbox' })).items.flatMap((c) => c.messages)
+    const ids = messages.map((m) => m.id)
+    const unique = messages.find((m) => m.subject === 'Mail 2')!
+    server.commands.length = 0
+    expect(await archiveMessages(p, ids)).toEqual({
+      updated: ids,
+      undoable: [unique.id],
+      failures: [],
+    })
+    expect(server.commands.filter((c) => c === 'FETCH')).toHaveLength(1)
+    expect((await p.messages(account, ids)).map((m) => m.id)).toEqual([unique.id])
+    await sync(p)
+    expect(
+      (await p.query(account, { view: 'archive' })).items.flatMap((c) => c.messages),
+    ).toHaveLength(3)
+  })
+  it.each([
+    'missing mapping',
+    'reset',
+    'mapped reset',
+    'concurrent arrival',
+    'conflicting metadata',
+    'fetch failed',
+  ])(
+    'keeps a successful move without offering Undo when verification is inconclusive (%s)',
+    async (problem) => {
+      if (!['missing mapping', 'mapped reset'].includes(problem))
+        server.capabilities.delete('UIDPLUS')
+      const uid = server.deliver('INBOX', { messageId: 'a@x', subject: 'A', date: at(1) })
+      const p = await connected()
+      const message = await inboxMessage(p)
+      if (problem === 'missing mapping') {
+        const port = server.commandPorts[0]
+        const move = port.move.bind(port)
+        vi.spyOn(port, 'move').mockImplementationOnce(async (...args) => {
+          await move(...args)
+          return {}
+        })
+      } else if (problem === 'reset' || problem === 'mapped reset') {
+        server.hooks.set('MOVE:before', () => server.resetUidValidity('Archive'))
+      } else if (problem === 'concurrent arrival') {
+        server.hooks.set('MOVE:before', () =>
+          server.deliver('Archive', { messageId: 'a@x', subject: 'Other' }),
+        )
+      } else if (problem === 'conflicting metadata') {
+        // The count and Message-ID look right, but this is another message.
+        server.hooks.set('MOVE:before', () => {
+          server.remove('INBOX', uid)
+          server.deliver('Archive', { messageId: 'a@x', subject: 'A', date: at(1), text: 'Other' })
+        })
+      } else {
+        server.hooks.set('FETCH:before', () => {
+          throw new ProviderError('network', 'Interrupted')
+        })
+      }
+      expect(await archiveMessages(p, [message.id])).toEqual({
+        updated: [message.id],
+        undoable: [],
+        failures: [],
+      })
+      expect(await p.messages(account, [message.id])).toEqual([])
+      await sync(p)
+      expect(server.box('INBOX').messages).toHaveLength(0)
+      const archive = (await p.mailboxes(account)).find((box) => box.role === 'archive')!
+      expect(archive.totalEmails).toBe(problem === 'concurrent arrival' ? 2 : 1)
+      expect(
+        (await p.query(account, { view: 'archive' })).items.flatMap((c) => c.messages),
+      ).toHaveLength(archive.totalEmails)
+    },
+  )
+  it.each([true, false])(
+    'does not trust a repeated destination UID (MOVE available: %s)',
+    async (move) => {
+      if (!move) server.capabilities.delete('MOVE')
+      server.deliver('INBOX', { messageId: 'a@x' })
+      server.deliver('INBOX', { messageId: 'b@x' })
+      const p = await connected()
+      await sync(p)
+      const ids = (await p.query(account, { view: 'inbox' })).items.map((c) => c.messages[0].id)
+      const port = server.commandPorts[0]
+      const method = move ? 'move' : 'copy'
+      const transfer = port[method].bind(port)
+      vi.spyOn(port, method).mockImplementationOnce(async (uids, path) => {
+        const result = await transfer(uids, path)
+        return { ...result, uidMap: new Map(uids.map((uid) => [uid, 1])) }
+      })
+      const result = await archiveMessages(p, ids)
+      expect(server.commands).not.toContain('UID EXPUNGE')
+      if (move) expect(result).toEqual({ updated: ids, failures: [], undoable: [] })
+      else {
+        expect(result.updated).toEqual([])
+        expect(result.failures).toHaveLength(2)
+        expect(server.box('INBOX').messages).toHaveLength(2)
+      }
+    },
+  )
+  it('never pairs a source missing from COPYUID with unrelated mail sharing its Message-ID', async () => {
+    const uid = server.deliver('INBOX', { messageId: 'same@x', subject: 'Gone', date: at(1) })
+    server.deliver('INBOX', { messageId: 'other@x', subject: 'Moved', date: at(2) })
+    const p = await connected()
+    await sync(p)
+    const [moved, gone] = (await p.query(account, { view: 'inbox' })).items.map(
+      (c) => c.messages[0],
+    )
+    const boxes = await p.mailboxes(account)
+    const [inbox, archive] = ['inbox', 'archive'].map((r) => boxes.find((b) => b.role === r)!.id)
+    // Another device expunges one of the requested messages before the server processes MOVE.
+    server.deliver('Archive', { messageId: 'same@x', subject: 'Unrelated' })
+    server.hooks.set('MOVE:before', () => server.remove('INBOX', uid))
+    const change = { mailboxes: { [inbox]: false, [archive]: true } }
+    const result = await p.update(account, { [gone.id]: change, [moved.id]: change })
+    expect(await p.messages(account, [gone.id])).toEqual([])
+    expect(result.updated).toEqual([moved.id])
+    expect(result.failures).toEqual([expect.stringContaining(gone.id)])
   })
   it('emulates MOVE only with UID EXPUNGE, leaving other clients’ pending deletions alone', async () => {
     server.capabilities.delete('MOVE')
@@ -890,6 +1218,22 @@ describe('IMAP organization', () => {
     expect(server.commands).toContain('COPY')
     expect(server.commands).toContain('UID EXPUNGE')
     expect(server.box('INBOX').messages.map((m) => m.input.subject)).toEqual(['Pending'])
+  })
+  it('does not start a copy if the reconnected server can no longer remove the original safely', async () => {
+    server.deliver('INBOX', { messageId: 'a@x', subject: 'A' })
+    const p = await connected()
+    const message = await inboxMessage(p)
+    const boxes = await p.mailboxes(account)
+    const [inbox, archive] = ['inbox', 'archive'].map((r) => boxes.find((b) => b.role === r)!.id)
+    server.commandPorts[0].drop()
+    server.capabilities.delete('MOVE')
+    server.capabilities.delete('UIDPLUS')
+    await expect(
+      p.update(account, { [message.id]: { mailboxes: { [inbox]: false, [archive]: true } } }),
+    ).rejects.toMatchObject({ code: 'unsupported' })
+    expect(server.commands).not.toContain('COPY')
+    expect(server.box('Archive').messages).toHaveLength(0)
+    expect(server.box('INBOX').messages).toHaveLength(1)
   })
   it('refuses to move or permanently delete when that cannot be done safely', async () => {
     server.capabilities.delete('MOVE')

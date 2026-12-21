@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from '../apps/desktop/node_modules/react-dom/ser
 import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { Message } from '../packages/core/src'
-import { emailBodyHtml } from '../apps/desktop/src/renderer/src/email-html'
+import {
+  emailBodyHtml,
+  inlineContentId,
+  showAttachment,
+} from '../apps/desktop/src/renderer/src/email-html'
+import { day, longDate, messageDate, shortDate } from '../apps/desktop/src/renderer/src/mail-date'
 
 describe('email body fallback', async () => {
   // Import the reader while collecting, so its large module graph is not
@@ -43,6 +48,14 @@ describe('email body fallback', async () => {
     expect(html).toContain('Use &lt;br&gt; literally &amp; keep &quot;quotes&quot;.\n')
     expect(html).toContain('Sender &lt;sender@example.test&gt;')
   })
+  it('keeps balanced URL delimiters and leaves surrounding punctuation outside the link', () => {
+    const text = 'Read (https://example.test/Issue_(bug)). See also HTTPS://[::1]!'
+    const html = emailBodyHtml({ text, preview: '' })
+    expect(html).toContain(
+      '(<a href="https://example.test/Issue_(bug)">https://example.test/Issue_(bug)</a>).',
+    )
+    expect(html).toContain('<a href="HTTPS://[::1]">HTTPS://[::1]</a>!')
+  })
   it('escapes literal markup and link attributes in plain text', () => {
     const html = emailBodyHtml({
       text: 'Use <br> literally & keep "quotes".\nhttps://example.test/?a=1&b=2" title="unexpected',
@@ -66,4 +79,42 @@ describe('email body fallback', async () => {
     expect(markup).toMatch(/class="[^"]*\bemail-fallback\b[^"]*"/)
     expect(markup).toContain('The message body remains readable.')
   })
+  it('keeps duplicated HTML source out of the plain-text fallback', () => {
+    const html = '<p>Your <strong>monthly</strong> report.</p>'
+    const message = { text: html, html, preview: 'Your monthly report.' } as Message
+    const markup = renderToStaticMarkup(createElement(EmailBody, { message, remoteImages: false }))
+    expect(markup).toContain('Your monthly report.')
+    expect(markup).not.toContain('&lt;strong&gt;')
+  })
+})
+
+describe('reader attachments', () => {
+  it('resolves escaped inline image IDs while preserving their case and literal percent signs', () => {
+    expect(inlineContentId('CID:Logo%2D1%40example.test')).toBe('Logo-1@example.test')
+    expect(inlineContentId('cid:40%off@example.test')).toBe('40%off@example.test')
+    expect(inlineContentId('https://images.example.test/cid:logo')).toBeUndefined()
+  })
+
+  it('keeps files with a Content-ID accessible unless they are inline images', () => {
+    const file = { type: 'application/pdf', cid: 'report@example.test' }
+    expect(showAttachment(file)).toBe(true)
+    expect(showAttachment({ ...file, disposition: 'inline' })).toBe(true)
+    expect(showAttachment({ type: 'image/png' })).toBe(true)
+    const logo = { type: 'image/png', cid: 'logo@example.test' }
+    expect(showAttachment(logo)).toBe(false)
+    expect(showAttachment({ ...logo, disposition: 'inline' })).toBe(false)
+    expect(showAttachment({ ...logo, disposition: 'Attachment' })).toBe(true)
+  })
+})
+
+describe('mail dates', () => {
+  it.each(['', 'not a date'])(
+    'keeps list and reader usable for an invalid timestamp %j',
+    (date) => {
+      expect(shortDate(date)).toBe('—')
+      expect(day(date)).toBe('Unknown date')
+      expect(longDate(date)).toBe('Unknown date')
+      expect(messageDate(date)).toEqual({ date: 'Unknown date', time: '' })
+    },
+  )
 })

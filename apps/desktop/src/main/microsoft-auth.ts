@@ -174,6 +174,7 @@ class Session implements MicrosoftSession {
 }
 
 export class MicrosoftAuth {
+  private latestStart?: string
   private pending = new Map<string, Pending>()
   private grants = new Map<string, { session: Session; at: number }>()
   private readonly clientId: string
@@ -204,13 +205,16 @@ export class MicrosoftAuth {
         'Microsoft’s sign-in service couldn’t be reached. Check your connection.',
       )
     }
-    const body = (await response.json().catch(() => ({}))) as Partial<TokenResponse> & {
-      error?: string
-    }
-    if (response.ok && typeof body.access_token === 'string') return body as TokenResponse
+    const body = (await response.json().catch(() => null)) as
+      (Partial<TokenResponse> & { error?: string }) | null
+    if (response.ok && typeof body?.access_token === 'string' && body.access_token)
+      return body as TokenResponse
+    // A truncated or unreadable response is no evidence that the saved login expired.
     if (
       response.status >= 500 ||
       response.status === 429 ||
+      typeof body?.error !== 'string' ||
+      body.error === 'server_error' ||
       body.error === 'temporarily_unavailable'
     )
       throw new ProviderError(
@@ -231,6 +235,7 @@ export class MicrosoftAuth {
   async start(email: string): Promise<MicrosoftSignInStart> {
     for (const waiting of [...this.pending.values()]) waiting.cancel()
     const id = randomUUID()
+    this.latestStart = id
     const verifier = base64url(randomBytes(48))
     const state = base64url(randomBytes(24))
     const server = createServer()
@@ -332,8 +337,10 @@ export class MicrosoftAuth {
       cancel: () =>
         finish({ ok: false, reason: 'cancelled', message: 'Microsoft sign-in was cancelled.' }),
     })
+    // A newer start or shutdown may have happened while the listener was opening.
+    if (this.latestStart !== id) this.cancel(id)
     // A browser that doesn't open is not fatal: the window offers the same link again.
-    await this.options.open(url).catch(() => undefined)
+    else await this.options.open(url).catch(() => undefined)
     return { id, url }
   }
 
@@ -421,6 +428,7 @@ export class MicrosoftAuth {
   }
   /** Abandons everything that is waiting, when the app quits. */
   dispose() {
+    this.latestStart = undefined
     for (const waiting of [...this.pending.values()]) waiting.cancel()
     this.pending.clear()
     this.grants.clear()

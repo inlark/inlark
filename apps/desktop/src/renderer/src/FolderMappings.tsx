@@ -30,14 +30,22 @@ const roles: Record<FolderRole, { label: string; description: string; create: st
   },
 }
 
-/** A role is settled when the server declared it, the user chose it, or it is explicitly none. */
-const settled = (review: FolderMappingReview, role: FolderRole) => {
-  const mapping = review.mappings[role]
-  return mapping === null || (!!mapping && mapping.source !== 'name')
+/** Keep confirmed choices, but ask again if a folder disappeared since the last sign-in. */
+export function folderReviewForSetup(review: FolderMappingReview, saved: FolderMappings = {}) {
+  const mappings = { ...review.mappings }
+  let needsReview = false
+  for (const role of folderRoles) {
+    const choice = saved[role]
+    if (choice === null) mappings[role] = null
+    else if (choice) {
+      if (review.folders.some((folder) => folder.path === choice.path))
+        mappings[role] = { path: choice.path, source: 'user' }
+      else needsReview = true
+    }
+    if (mappings[role] === undefined || mappings[role]?.source === 'name') needsReview = true
+  }
+  return needsReview ? { ...review, mappings } : undefined
 }
-
-export const needsFolderReview = (review: FolderMappingReview) =>
-  folderRoles.some((role) => !settled(review, role))
 
 /** What the review proposes: known folders as they are, a new folder for each missing role. */
 export function initialFolderChoices(review: FolderMappingReview): FolderMappings {
