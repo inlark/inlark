@@ -266,6 +266,56 @@ describe('ImapFlow adapter on the wire', () => {
   })
 })
 
+describe('manual IMAP checks', () => {
+  it('checks every folder inside the passive refresh interval and clears cached searches', async () => {
+    const p = await connected({ background: true })
+    await p.syncNow()
+    const search = { view: 'archive', subject: 'Quiet' } as const
+    expect((await p.query(account, search)).items).toEqual([])
+    // IDLE watches only the Inbox. No notification will wake the loop for this delivery.
+    server.deliver('Archive', { messageId: 'quiet@x', subject: 'Quiet', date: at(1) })
+    server.commands.length = 0
+    await p.mailboxes(account)
+    expect((await p.query(account, { view: 'archive' })).items).toEqual([])
+    expect(server.commands).toEqual([])
+
+    const check = p.syncNow()
+    server.hooks.set('LIST:before', () => expect(p.syncNow()).toBe(check))
+    await check
+    expect(server.commands.filter((c) => c === 'LIST')).toHaveLength(1)
+    expect((await p.query(account, search)).items).toMatchObject([{ subject: 'Quiet' }])
+  })
+
+  it('runs a fresh pass when asked during an earlier, failing Inbox check', async () => {
+    const p = await connected({ background: true })
+    await p.syncNow()
+    server.deliver('Archive', { messageId: 'quiet@x', subject: 'Quiet', date: at(1) })
+    const check = new Promise<void>((resolve, reject) => {
+      server.hooks.set('LIST:before', () => {
+        p.syncNow().then(resolve, reject)
+        throw new ProviderError('network', 'Earlier check failed.')
+      })
+    })
+    p.requestSync('inbox')
+    await check
+    expect((await p.query(account, { view: 'archive' })).total).toBe(1)
+  })
+
+  it('reports a failed check, retries immediately after recovery and rejects on disposal', async () => {
+    const p = await connected({ background: true })
+    await p.syncNow()
+    server.commandPorts[0].drop()
+    server.down = true
+    await expect(p.syncNow()).rejects.toMatchObject({ code: 'network' })
+    server.down = false
+    await p.syncNow()
+    const pending = p.syncNow()
+    p.dispose()
+    await expect(pending).rejects.toMatchObject({ code: 'offline' })
+    await expect(p.syncNow()).rejects.toMatchObject({ code: 'offline' })
+  })
+})
+
 describe('IMAP indexing and reading', () => {
   it('shows and counts Gmail emails once across Inbox, All Mail and labels', async () => {
     server.capabilities.add('X-GM-EXT-1')

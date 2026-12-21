@@ -282,6 +282,7 @@ export const ipcSchemas = {
   updateAccount: z.tuple([id, appearanceSchema]),
   updateAccountDetails: z.tuple([id, accountDetailsSchema]),
   setAliases: z.tuple([id, aliasesSchema]),
+  syncMail: z.tuple([]),
   mailboxes: z.tuple([id]),
   identities: z.tuple([id]),
   query: z.tuple([querySchema, z.record(z.string(), z.number().int().nonnegative()).optional()]),
