@@ -668,6 +668,127 @@ describe('untrusted message resource boundaries', () => {
     await expect(publicFetch('http://127.0.0.1/image')).rejects.toThrow('Private network')
   })
 })
+describe('cleartext S/MIME', () => {
+  const file = { blobId: 'original-blob', name: 'agenda.txt', type: 'text/plain', size: 6 }
+  const type = 'application/pkcs7-signature'
+  const envelope = [
+    'Content-Type: multipart/signed; boundary="outer";',
+    ' micalg=sha-256; protocol="application/pkcs7-signature"',
+    '',
+    '--outer',
+    'Content-Type: multipart/mixed; boundary=inner',
+    '',
+    '--inner',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    '<p>See the agenda.</p>',
+    '--inner',
+    'Content-Type: text/plain; name=agenda.txt',
+    'Content-Disposition: attachment; filename=agenda.txt',
+    '',
+    'Agenda',
+    '--inner--',
+    '--outer',
+    'Content-Type: application/pkcs7-signature; name=smime.p7s',
+    'Content-Transfer-Encoding: base64',
+    '',
+    'c2lnbmF0dXJl',
+    '--outer--',
+    '',
+  ].join('\r\n')
+  const open = async (raw: string) => {
+    vi.spyOn(JmapProvider.prototype, 'conversation').mockResolvedValue([
+      {
+        ...mail,
+        html: '<p>Provider body</p>',
+        text: 'Provider body',
+        preview: 'Provider preview',
+        attachments: [file],
+      },
+    ])
+    vi.spyOn(JmapProvider.prototype, 'rawMessage').mockResolvedValue(Buffer.from(raw))
+    return (await service.conversation(account.id, 'thread'))[0]
+  }
+  it.each([type, 'application/x-pkcs7-signature'])(
+    'reads %s with no vault, without verifying the sender or locking ordinary attachments',
+    async (protocol) => {
+      const raw =
+        protocol === type
+          ? envelope
+          : envelope
+              .replaceAll(type, protocol)
+              .replace(
+                'protocol="application/x-pkcs7-signature"',
+                'PROTOCOL = Application/X-PKCS7-Signature',
+              )
+      const message = await open(raw)
+      expect(message.security).toEqual({
+        encrypted: false,
+        state: 'signed',
+        signature: 'unknown',
+        signatureProtocol: 'smime',
+        confirmed: false,
+      })
+      expect(message.html).toContain('<p>See the agenda.</p>')
+      expect(message.attachments).toEqual([file])
+      expect(service.encryption.attachments.size).toBe(0)
+      const download = vi
+        .spyOn(JmapProvider.prototype, 'download')
+        .mockResolvedValue(Buffer.from('Agenda'))
+      const [staged] = await service.stageRemoteAttachments(account.id, message.attachments!)
+      expect(download).toHaveBeenCalledWith(expect.objectContaining({ id: account.id }), file)
+      expect(await service.readStagedAttachment(staged.id)).toEqual(Buffer.from('Agenda'))
+    },
+  )
+  it.each([
+    ['missing protocol', envelope.replace('protocol=', 'x-protocol=')],
+    ['unsupported protocol', envelope.replaceAll(type, type + '-other')],
+    [
+      'quoted decoy',
+      envelope.replace('protocol="' + type + '"', 'name="a; protocol=' + type + '"'),
+    ],
+    [
+      'ambiguous protocol',
+      envelope.replace('micalg=sha-256', 'protocol=application/pgp-signature'),
+    ],
+    ['ambiguous boundary', envelope.replace('micalg=sha-256', 'boundary=inner')],
+    ['OpenPGP with S/MIME part', envelope.replace(type, 'application/pgp-signature')],
+    [
+      'S/MIME with OpenPGP part',
+      envelope.replace(type + '; name', 'application/pgp-signature; name'),
+    ],
+    [
+      'ambiguous signature type',
+      envelope.replace(type + '; name', type + '\r\nContent-Type: ' + type + '; name'),
+    ],
+    ['encoded envelope', 'Content-Transfer-Encoding: base64\r\n' + envelope],
+    ['missing signature', envelope.replace('c2lnbmF0dXJl', '')],
+    [
+      'extra part',
+      envelope.replace(
+        '--outer--',
+        '--outer\r\nContent-Type: text/plain\r\n\r\nextra\r\n--outer--',
+      ),
+    ],
+    ['truncated envelope', envelope.replace('--outer--', '')],
+    ['nested encryption', envelope.replace('multipart/mixed', 'multipart/encrypted')],
+    ['nested OpenPGP', envelope.replace('multipart/mixed', 'multipart/signed')],
+    ['opaque S/MIME', envelope.replace('multipart/mixed', 'application/pkcs7-mime')],
+    ['inline encryption', envelope.replace('See the agenda.', '-----BEGIN PGP MESSAGE-----')],
+    [
+      'encoded inline OpenPGP',
+      envelope.replace(
+        'charset=utf-8\r\n\r\n<p>See the agenda.</p>',
+        'charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' +
+          Buffer.from('-----BEGIN PGP SIGNED MESSAGE-----').toString('base64'),
+      ),
+    ],
+  ])('withholds the body and provider attachments for %s', async (_, raw) => {
+    const message = await open(raw)
+    expect(message.security?.state).toBe('integrityFailure')
+    expect(message).toMatchObject({ html: '', text: '', preview: '', attachments: [] })
+  })
+})
 describe('server request budget', () => {
   /** Waits for the check that connecting started in the background. */
   const settle = () => vi.waitFor(() => expect((service as any).refreshing.size).toBe(0))

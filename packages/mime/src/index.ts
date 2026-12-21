@@ -5,6 +5,19 @@ import { labelTextCharsets } from './charset'
 
 export { decodeText, textEncoding, type TextOptions } from './charset'
 
+/**
+ * Only the second part of the signed envelope is the message's signature.
+ * The content itself can include files of the same type, such as a PDF's detached signature.
+ */
+export function smimeSignaturePart<T extends { type?: string }>(type?: string, parts?: T[]) {
+  if (
+    type?.toLowerCase() === 'multipart/signed' &&
+    parts?.length === 2 &&
+    /^application\/(?:x-)?pkcs7-signature$/i.test(parts[1].type || '')
+  )
+    return parts[1]
+}
+
 export interface ComposeInput {
   from: Address
   to: Address[]

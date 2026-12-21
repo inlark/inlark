@@ -164,6 +164,7 @@ it('separates encryption, signature validity and confirmed sender identity, incl
     expect(['decrypted', 'signed']).toContain(result.security?.state)
     expect(result.text).toContain('fixture')
     expect(result.security?.confirmed).toBe(false)
+    if (name === 'signed.eml') expect(result.security?.signature).toBe('valid')
     if (name === 'invalid-signature.eml') expect(result.security?.signature).toBe('invalid')
     if (name === 'encrypted-unsigned.eml') expect(result.security?.signature).toBe('unsigned')
     if (name === 'encrypted-signed.eml') expect(result.security?.signature).toBe('valid')

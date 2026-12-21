@@ -20,6 +20,8 @@ Bodies, HTML, attachments and inline images are encrypted. Subjects, addresses, 
 
 The reader labels encryption, signature validity and verified sender separately above the message; select the labels for an explanation of each and the signing key's fingerprint. A valid signature establishes that a key signed the content; it does not by itself establish who owns the key. Compare fingerprints through another channel and choose **It matches, mark as verified** when you have done so. Messages that can't be shown explain why: locked keys, a key missing from this device, or failed integrity. An integrity failure blocks content and attachments. Invalid signatures produce a warning. Decrypted HTML uses the normal reader sanitation, and remote content stays blocked until you explicitly permit it for that message.
 
+Cleartext S/MIME messages with a detached signature show **S/MIME signature unverified**. You can read the message and open its attachments without unlocking your keys. inlark doesn’t check the signature or confirm the sender.
+
 ## Drafts and sending
 
 Only drafts with encryption selected are protected locally. Their bodies and staged attachments are saved in the main-process encrypted vault; their server copies are PGP/MIME encrypted to your own key. Ordinary drafts and sign-only drafts retain their existing storage behavior. The server draft's encrypted revision is compared without replacing ciphertext with an ordinary body.
@@ -44,7 +46,7 @@ WKD discovers public keys; inlark does not publish a directory. Domain administr
 
 The shared `@inlark/crypto` package runs OpenPGP.js in a dedicated desktop worker. Private keys never enter the renderer. The versioned vault uses Node AES-256-GCM with a random 32-byte key, fresh 12-byte nonces, 16-byte authentication tags and authenticated vault/record identity and version. Password fallback uses asynchronous scrypt with a random 32-byte salt, `N=131072`, `r=8`, `p=1` and a 256 MiB memory allowance. Atomic writes authenticate all records before exposing plaintext.
 
-MIME input and decompressed messages are bounded to 64 MiB, individual key input and WKD responses to 1 MiB, Autocrypt headers to 10 KiB, and the serialized local vault to 256 MiB. Content beyond these limits requires a smaller message or another client. No hosted service or telemetry is involved. S/MIME, hardware tokens, system GnuPG integration, subject encryption and encrypted-body search are outside this implementation.
+MIME input and decompressed messages are bounded to 64 MiB, individual key input and WKD responses to 1 MiB, Autocrypt headers to 10 KiB, and the serialized local vault to 256 MiB. Content beyond these limits requires a smaller message or another client. No hosted service or telemetry is involved. S/MIME verification and encryption, hardware tokens, system GnuPG integration, subject encryption and encrypted-body search are outside this implementation.
 
 Run:
 
