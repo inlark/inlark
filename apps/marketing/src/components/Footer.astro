@@ -30,7 +30,17 @@ const footer = [
     </nav>
   </div>
   <div class="wrap flex flex-col gap-2 pb-10 text-[0.8125rem] text-ink-3 sm:flex-row sm:justify-between">
-    <p>© 2026 Paul Koeck · AGPL-3.0</p>
+    <p>
+      © 2026{' '}
+      <a
+        href={links.portfolio}
+        rel="author"
+        class="underline underline-offset-2 transition-colors hover:text-ink"
+      >
+        Paul Koeck
+      </a>{' '}
+      · AGPL-3.0
+    </p>
     <p>
       This site’s own code sets no cookies and runs no analytics.{' '}
       <a href={links.privacy} class="underline underline-offset-2 transition-colors hover:text-ink">
