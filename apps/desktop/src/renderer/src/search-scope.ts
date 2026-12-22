@@ -1,5 +1,6 @@
 import type { Account, Draft, Mailbox, View } from '@inlark/core'
 import type { RouteSearch } from './main'
+import { folderPath, folderRows, folderTree } from './folder-tree'
 
 /** Folder and thread IDs are only meaningful inside the account that supplied them. */
 export function validMailRoute(
@@ -41,6 +42,10 @@ export interface LocationOption {
   label: string
   /** Shown above a run of options, such as the account a folder belongs to. */
   group?: string
+  /** How deeply a folder is nested below the options before it. */
+  depth?: number
+  /** Set for a folder that only holds other folders and never any mail. */
+  disabled?: boolean
   /** The view this option shows, so the picker can reuse the sidebar's icons. */
   view: View
   location: MailLocation
@@ -83,15 +88,20 @@ export function locationOptions({
     option('All mail', { view: 'all', account }),
     ...views.filter((v) => v.id !== 'drafts').map((v) => option(v.title, { view: v.id, account })),
     ...owners.flatMap((owner) =>
-      (boxesByAccount[owner.id] || [])
-        .filter((box) => !box.role)
-        .map((box) =>
-          option(
-            box.name,
-            { view: 'all', account: owner.id, folder: box.id },
-            owners.length > 1 ? owner.name : 'Folders',
-          ),
+      // Special folders are among the views, so folders inside them name where they belong.
+      folderRows(
+        folderTree(boxesByAccount[owner.id] || []).flatMap((node) =>
+          node.box.role ? node.children : [node],
         ),
+      ).map((row) => ({
+        ...option(
+          row.depth ? row.box.name : folderPath(row),
+          { view: 'all', account: owner.id, folder: row.box.id },
+          owners.length > 1 ? owner.name : 'Folders',
+        ),
+        depth: row.depth,
+        disabled: !row.box.rights.mayReadItems,
+      })),
     ),
   ]
   const value = locationValue({ ...location, account })

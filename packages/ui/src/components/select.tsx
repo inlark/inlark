@@ -10,6 +10,8 @@ export type SelectOption<Value extends string> = {
   icon?: IconComponent
   /** Consecutive options with the same group are listed together under this heading. */
   group?: string
+  /** Indents the option below the ones before it, for options that are nested. */
+  depth?: number
 }
 
 /** Splits options into runs that share a group, keeping their order. */
@@ -52,6 +54,7 @@ export function Select<Value extends string>({
         'data-highlighted:bg-hover data-highlighted:text-strong data-disabled:opacity-40 [&.danger]:text-danger',
         '[&_kbd]:ml-auto select-item [&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted',
       )}
+      style={option.depth ? { paddingLeft: 10 + Math.min(option.depth, 8) * 16 } : undefined}
     >
       {option.icon && <option.icon size={14} />}
       <BaseSelect.ItemText className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">

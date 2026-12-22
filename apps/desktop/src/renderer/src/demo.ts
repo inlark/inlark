@@ -1408,18 +1408,25 @@ export const demoAPI: DesktopMailAPI = {
     if (!folders.has(accountId))
       folders.set(
         accountId,
-        ['inbox', 'archive', 'sent', 'drafts', 'junk', 'trash', 'Receipts', 'Projects'].map(
-          (name, i) => ({
-            id: name,
+        [
+          ...['inbox', 'archive', 'sent', 'drafts', 'junk', 'trash', 'Receipts', 'Projects'],
+          ...['Archive/2025', 'Receipts/2026', 'Receipts/2025', 'Family', 'Projects/Website'],
+          ...['Projects/Website/Launch', 'Projects/App', 'Projects/Website/Feedback'],
+        ].map((path, i) => {
+          const at = path.lastIndexOf('/')
+          const name = path.slice(at + 1)
+          const parent = path.slice(0, Math.max(at, 0))
+          return {
+            id: path,
             name: name[0].toUpperCase() + name.slice(1),
             accountId,
-            parentId: null,
+            parentId: (parent === 'Archive' ? 'archive' : parent) || null,
             role: i < 6 ? name : null,
             unreadEmails: i === 0 ? 3 : 0,
             totalEmails: i === 0 ? perAccount : i === 3 ? 0 : 8,
             rights,
-          }),
-        ),
+          }
+        }),
       )
     const accountIndex = demoAccounts.findIndex((a) => a.id === accountId)
     let unreadCount = accountIndex < 3 ? 3 : 0
@@ -1589,11 +1596,14 @@ export const demoAPI: DesktopMailAPI = {
       const b = boxes.find((b) => b.id === input.id)
       if (b) b.name = input.name!
     }
-    if (input.operation === 'delete')
+    if (input.operation === 'delete') {
+      if (boxes.some((b) => b.parentId === input.id))
+        throw new Error('Delete or move the folders inside it first.')
       folders.set(
         input.accountId,
         boxes.filter((b) => b.id !== input.id),
       )
+    }
     changed()
   },
   resumeDraft: async (accountId, messageId) => {

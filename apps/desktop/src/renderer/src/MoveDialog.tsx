@@ -1,23 +1,43 @@
 import { cn } from '@inlark/ui'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Folder, Search } from '@inlark/ui/icons'
+import { Folder, Search } from '@inlark/ui/icons'
 import { Modal, Spinner } from '@inlark/ui'
-import { friendlyError, type Bootstrap, type Mailbox, type MutationTarget } from '@inlark/core'
+import { friendlyError, type Bootstrap, type MutationTarget } from '@inlark/core'
 import { api } from './api'
 import { actionLimit } from './account-limits'
+import { folderPath, folderRows, folderTree, type FolderNode, type FolderRow } from './folder-tree'
+import { views } from './Sidebar'
 
-/** Folders whose name contains the typed text, those starting with it first. */
-export function matchFolders<T extends Pick<Mailbox, 'name'>>(folders: T[], text: string): T[] {
+const accepts = ({ box }: FolderNode) =>
+  box.rights.mayAddItems && box.role !== 'drafts' && box.role !== 'sent'
+
+/** Leaves out folders that can't take mail, unless they lead to one that can. */
+const destinations = (nodes: FolderNode[]): FolderNode[] =>
+  nodes
+    .map((node) => ({ ...node, children: destinations(node.children) }))
+    .filter((node) => accepts(node) || node.children.length)
+
+/**
+ * Folders matching the typed text: names with a word starting with it, then names containing it,
+ * then folders whose full path has every typed word, such as everything inside a matching folder.
+ */
+export function matchFolders<T extends FolderNode>(folders: T[], text: string): T[] {
   const query = text.trim().toLowerCase()
   if (!query) return folders
-  const starts = (name: string) =>
-    name.startsWith(query) || name.split(/[\s/._-]+/).some((word) => word.startsWith(query))
-  const found = folders.filter((f) => f.name.toLowerCase().includes(query))
-  return [
-    ...found.filter((f) => starts(f.name.toLowerCase())),
-    ...found.filter((f) => !starts(f.name.toLowerCase())),
-  ]
+  const words = query.split(/[\s/]+/).filter(Boolean)
+  const rank = (folder: T) => {
+    const name = folder.box.name.toLowerCase()
+    if (name.startsWith(query) || name.split(/[\s/._-]+/).some((word) => word.startsWith(query)))
+      return 0
+    if (name.includes(query)) return 1
+    const path = folderPath(folder).toLowerCase()
+    return words.length && words.every((word) => path.includes(word)) ? 2 : 3
+  }
+  const ranked = folders.map((folder) => ({ folder, rank: rank(folder) }))
+  return [0, 1, 2].flatMap((wanted) =>
+    ranked.filter((entry) => entry.rank === wanted).map((entry) => entry.folder),
+  )
 }
 
 export function MoveDialog({
@@ -53,12 +73,12 @@ export function MoveDialog({
       setActive(0)
     }
   }, [open])
-  const folders = matchFolders(
-    (boxes.data || []).filter(
-      (b) => b.rights.mayAddItems && b.role !== 'drafts' && b.role !== 'sent',
-    ),
-    text,
-  )
+  const tree = useMemo(() => folderRows(destinations(folderTree(boxes.data || []))), [boxes.data])
+  const searching = !!text.trim()
+  // Browsing shows the nesting, including folders that only lead to others. A search lists just
+  // the folders to choose from, each naming the folders around it.
+  const rows: FolderRow[] = searching ? matchFolders(tree.filter(accepts), text) : tree
+  const folders = rows.filter(accepts)
   const highlighted = Math.max(0, Math.min(active, folders.length - 1))
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -120,7 +140,7 @@ export function MoveDialog({
                 }
                 if (event.key === 'Enter') {
                   event.preventDefault()
-                  if (folders[highlighted]) onMove(folders[highlighted].id)
+                  if (folders[highlighted]) onMove(folders[highlighted].box.id)
                 }
               }}
             />
@@ -140,23 +160,47 @@ export function MoveDialog({
             aria-label="Folders"
             ref={list}
           >
-            {folders.map((b, i) => (
-              <button
-                key={b.id}
-                id={listId + '-' + i}
-                role="option"
-                aria-selected={i === highlighted}
-                tabIndex={-1}
-                className={cn(i === highlighted && 'active')}
-                onMouseMove={() => i !== highlighted && setActive(i)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => onMove(b.id)}
-              >
-                <Folder size={15} />
-                <span>{b.name}</span>
-                <ChevronRight size={13} />
-              </button>
-            ))}
+            {rows.map((row) => {
+              const i = folders.indexOf(row)
+              const Icon = views.find((v) => v.id === row.box.role)?.icon || Folder
+              const indent = searching ? 0 : Math.min(row.depth, 8) * 18
+              if (i < 0)
+                return (
+                  <div
+                    key={row.box.id}
+                    className="folder-picker-parent flex items-center gap-3 py-2.5 px-3 text-[12px] text-muted"
+                    style={{ paddingLeft: 12 + indent }}
+                    role="presentation"
+                  >
+                    <Icon size={15} className="shrink-0" />
+                    <span className="truncate">{row.box.name}</span>
+                  </div>
+                )
+              return (
+                <button
+                  key={row.box.id}
+                  id={listId + '-' + i}
+                  role="option"
+                  aria-selected={i === highlighted}
+                  aria-label={folderPath(row)}
+                  title={folderPath(row)}
+                  tabIndex={-1}
+                  className={cn(i === highlighted && 'active')}
+                  style={{ paddingLeft: 12 + indent }}
+                  onMouseMove={() => i !== highlighted && setActive(i)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => onMove(row.box.id)}
+                >
+                  <Icon size={15} className="shrink-0" />
+                  <span>{row.box.name}</span>
+                  {searching && row.parents.length > 0 && (
+                    <small className="max-w-[55%] truncate text-[11px] text-muted">
+                      {row.parents.join(' / ')}
+                    </small>
+                  )}
+                </button>
+              )
+            })}
             {boxes.isLoading && (
               <div
                 className="folder-picker-note flex items-center gap-2 py-3.5 px-3 text-[12px] text-muted"
