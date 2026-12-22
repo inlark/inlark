@@ -80,6 +80,8 @@ export function FilterDialog({
                 value: option.value,
                 label: option.label,
                 group: option.group,
+                depth: option.depth,
+                disabled: option.disabled,
                 icon: option.location.folder
                   ? Folder
                   : option.view === 'all'

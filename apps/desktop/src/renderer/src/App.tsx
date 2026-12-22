@@ -86,6 +86,7 @@ import { api, isDemo } from './api'
 import { queryClient, localDrafts, localSaveDraft, localDeleteDraft } from './cache'
 import { Reader, type UnsubscribeState } from './Reader'
 import { MoveDialog } from './MoveDialog'
+import { folderPath, folderRows, folderTree } from './folder-tree'
 import { CommandPalette, type Command } from './CommandPalette'
 import { Sidebar, views } from './Sidebar'
 import {
@@ -1735,15 +1736,15 @@ export function App() {
           })),
         ]
       : []),
-    ...(boxes.data || [])
-      .filter((b) => !b.role)
-      .map((b) => ({
-        id: 'folder-' + b.id,
+    ...folderRows(folderTree(boxes.data || []))
+      .filter((row) => !row.box.role && row.box.rights.mayReadItems)
+      .map((row) => ({
+        id: 'folder-' + row.box.id,
         group: 'Folders',
-        label: b.name,
+        label: folderPath(row),
         icon: Folder,
         keywords: 'folder open go',
-        run: () => go({ view: 'all', account: b.accountId, folder: b.id }),
+        run: () => go({ view: 'all', account: row.box.accountId, folder: row.box.id }),
       })),
     {
       id: 'folder-new',

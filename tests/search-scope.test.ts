@@ -21,8 +21,14 @@ const accounts = [
   { id: 'work', name: 'Work' },
   { id: 'home', name: 'Personal' },
 ]
-const box = (accountId: string, id: string, name: string, role: string | null = null) =>
-  ({ id, accountId, name, role }) as Mailbox
+const box = (
+  accountId: string,
+  id: string,
+  name: string,
+  role: string | null = null,
+  parentId: string | null = null,
+  mayReadItems = true,
+) => ({ id, accountId, name, role, parentId, rights: { mayReadItems } }) as Mailbox
 const boxesByAccount = {
   work: [box('work', 'w-inbox', 'Inbox', 'inbox'), box('work', 'w-receipts', 'Receipts')],
   home: [box('home', 'h-sent', 'Sent', 'sent'), box('home', 'h-trips', 'Trips')],
@@ -111,6 +117,32 @@ describe('folder picker options', () => {
       view: 'sent',
       account: 'work',
     })
+  })
+
+  it('nests folders alphabetically and names the special folder around one', () => {
+    const { options } = locationOptions({
+      location: { view: 'all', account: 'work' },
+      views,
+      accounts,
+      boxesByAccount: {
+        work: [
+          box('work', 'archive', 'Archive', 'archive'),
+          box('work', 'old', '2025', null, 'archive'),
+          box('work', 'fruit', 'Fruit', null, null, false),
+          box('work', 'oranges', 'Oranges', null, 'fruit'),
+          box('work', 'apples', 'Apples', null, 'fruit'),
+          box('work', 'bills', 'Bills'),
+        ],
+      },
+      currentLabel: 'All mail',
+    })
+    expect(options.filter((o) => o.group).map((o) => [o.label, o.depth, o.disabled])).toEqual([
+      ['Archive / 2025', 0, false],
+      ['Bills', 0, false],
+      ['Fruit', 0, true],
+      ['Apples', 1, false],
+      ['Oranges', 1, false],
+    ])
   })
 
   it('still names the current place while its folders are loading', () => {

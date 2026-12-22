@@ -1,5 +1,12 @@
 import { cn } from '@inlark/ui'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
 import {
   Archive,
   ChevronDown,
@@ -30,6 +37,7 @@ import { useEncryption } from './encryption-ui'
 import { SupportCard } from './SupportCard'
 import { FirstKeysCard } from './FirstKeysCard'
 import { firstKeysSnapshot, subscribeFirstKeys } from './first-keys'
+import { folderPath, folderRows, foldersInside, folderTree, type FolderNode } from './folder-tree'
 
 export const views: { id: View; title: string; icon: typeof Inbox; shortcut?: ShortcutId }[] = [
   { id: 'inbox', title: 'Inbox', icon: Inbox, shortcut: 'goInbox' },
@@ -48,6 +56,10 @@ const navItem = cn(
   '[&.active]:bg-primary/12 [&.active]:font-[550] [&.active]:text-strong [&.active>svg]:text-primary [&.active>small]:text-primary',
   '[.sidebar-collapsed_&]:justify-center [.sidebar-collapsed_&]:p-1.75',
 )
+/** Views listed below each account. Drafts has one list for every account. */
+const accountViews = views.filter((v) => v.id !== 'drafts')
+/** Nested folders stop moving right after this many levels, so their names stay readable. */
+const maxIndent = 5
 const statusLabel: Record<Account['status'], string> = {
   connecting: 'connecting',
   connected: 'connected',
@@ -55,6 +67,72 @@ const statusLabel: Record<Account['status'], string> = {
   authentication: 'needs sign-in',
   error: 'unavailable',
 }
+/** Open or closed state by ID, remembered on this device. */
+function useSavedFlags(key: string) {
+  const [flags, setFlags] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || '{}')
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+    } catch {
+      return {}
+    }
+  })
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify(flags))
+  }, [key, flags])
+  return [flags, setFlags] as const
+}
+
+/**
+ * One line of an account's folder tree. The arrow sits in front of the icon, so folders with and
+ * without others inside them line up.
+ */
+function TreeItem({
+  name,
+  depth = 0,
+  open,
+  onToggle,
+  children,
+}: {
+  name: string
+  depth?: number
+  /** Absent when there is nothing inside to show or hide. */
+  open?: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <div
+      className={cn(
+        'folder-nav-row relative flex items-center [&_.nav-item]:min-w-0 [&_.nav-item]:flex-1 [&_.nav-item]:pl-[calc(10px+var(--indent))]',
+        // The menu takes the place of the unread count while the row is in use, leaving names more room.
+        '[&>.button]:absolute [&>.button]:right-0.5 [&>.button]:opacity-0',
+        '[&:is(:hover,:has(:focus-visible,[data-popup-open]))>.button]:opacity-100',
+        '[&:is(:hover,:has(:focus-visible,[data-popup-open])):has(>.button)_.nav-item]:pr-8',
+        '[&:is(:hover,:has(:focus-visible,[data-popup-open])):has(>.button)_small]:hidden',
+      )}
+      style={{ '--indent': Math.min(depth, maxIndent) * 12 + 'px' } as CSSProperties}
+    >
+      {children}
+      {open !== undefined && (
+        <button
+          className="folder-toggle absolute inset-y-0.5 left-[calc(var(--indent)-6px)] grid w-4.5 place-items-center rounded-sm text-faint transition-colors duration-120 hover:text-foreground focus-visible:-outline-offset-2"
+          aria-expanded={open}
+          aria-label={'Folders in ' + name}
+          title={open ? 'Hide folders inside' : 'Show folders inside'}
+          onClick={onToggle}
+        >
+          <ChevronDown
+            size={11}
+            strokeWidth={2}
+            className={cn('transition-transform duration-120', !open && '-rotate-90')}
+          />
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function Sidebar({
   accounts,
   boxesByAccount,
@@ -123,20 +201,27 @@ export function Sidebar({
   const [accountsExpanded, setAccountsExpanded] = useState(
     () => localStorage.getItem('sidebar-accounts-expanded') !== 'false',
   )
-  const [accountExpanded, setAccountExpanded] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('sidebar-account-expanded') || '{}')
-      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
-    } catch {
-      return {}
+  const [accountExpanded, setAccountExpanded] = useSavedFlags('sidebar-account-expanded')
+  // Folders start open, so nesting never hides one the user hasn't seen yet.
+  const [folderClosed, setFolderClosed] = useSavedFlags('sidebar-folder-closed')
+  const isOpen = ({ box }: FolderNode) => !folderClosed[box.accountId + '/' + box.id]
+  const toggleFolder = ({ box }: FolderNode) => {
+    const key = box.accountId + '/' + box.id
+    setFolderClosed(({ [key]: closed, ...others }) =>
+      closed ? others : { ...others, [key]: true },
+    )
+  }
+  /** What a closed folder keeps out of sight, so it can stand in for the folders inside it. */
+  const hiddenIn = (node?: FolderNode) => {
+    const hidden = node && !isOpen(node) ? foldersInside(node) : []
+    return {
+      unread: hidden.reduce((sum, box) => sum + box.unreadEmails, 0),
+      current: hidden.some((box) => route.account === box.accountId && route.folder === box.id),
     }
-  })
+  }
   useEffect(() => {
     localStorage.setItem('sidebar-accounts-expanded', String(accountsExpanded))
   }, [accountsExpanded])
-  useEffect(() => {
-    localStorage.setItem('sidebar-account-expanded', JSON.stringify(accountExpanded))
-  }, [accountExpanded])
   return (
     <aside
       className={cn(
@@ -255,6 +340,66 @@ export function Sidebar({
             {accounts.map((a) => {
               // Keep every identity in reach on first launch, then respect each saved choice.
               const expanded = accountExpanded[a.id] ?? accounts.length === 1
+              const tree = !collapsed && expanded ? folderTree(boxesByAccount[a.id] || []) : []
+              // Folders inside a special folder belong below its view, if it has one here.
+              const folders = tree.flatMap((node) =>
+                !node.box.role
+                  ? [node]
+                  : accountViews.some((v) => v.id === node.box.role)
+                    ? []
+                    : node.children,
+              )
+              const folderRow = (node: FolderNode, depth: number) => {
+                const { box, children } = node
+                const hidden = hiddenIn(node)
+                const unread = box.unreadEmails + hidden.unread
+                const current = route.folder === box.id && route.account === a.id
+                return (
+                  <TreeItem
+                    key={box.id}
+                    name={box.name}
+                    depth={depth}
+                    open={children.length ? isOpen(node) : undefined}
+                    onToggle={() => toggleFolder(node)}
+                  >
+                    <button
+                      className={cn(navItem, (current || hidden.current) && 'active')}
+                      aria-current={current ? 'page' : undefined}
+                      onClick={() =>
+                        // Some folders only hold other folders and never any mail.
+                        children.length && !box.rights.mayReadItems
+                          ? toggleFolder(node)
+                          : go({ view: 'all', account: a.id, folder: box.id })
+                      }
+                    >
+                      <Folder size={15} strokeWidth={1.65} />
+                      <span title={folderPath(node)}>{box.name}</span>
+                      {unread > 0 && <small>{unread.toLocaleString()}</small>}
+                    </button>
+                    <Dropdown
+                      trigger={
+                        <Button variant="ghost" size="icon" aria-label={'Manage ' + box.name}>
+                          <MoreHorizontal size={13} />
+                        </Button>
+                      }
+                    >
+                      <MenuItem
+                        disabled={!box.rights.mayRename}
+                        onClick={() => onFolderAction('rename', a.id, box)}
+                      >
+                        Rename folder
+                      </MenuItem>
+                      <MenuItem
+                        danger
+                        disabled={!box.rights.mayDelete}
+                        onClick={() => onFolderAction('delete', a.id, box)}
+                      >
+                        Delete folder
+                      </MenuItem>
+                    </Dropdown>
+                  </TreeItem>
+                )
+              }
               return (
                 <div className="account-tree" key={a.id}>
                   <button
@@ -314,80 +459,43 @@ export function Sidebar({
                       role="group"
                       aria-label={a.name + ' folders'}
                     >
-                      {views
-                        .filter((v) => v.id !== 'drafts')
-                        .map((v) => (
-                          <button
-                            key={v.id}
-                            className={cn(
-                              navItem,
-                              route.account === a.id && !route.folder && view === v.id && 'active',
-                            )}
-                            aria-current={
-                              route.account === a.id && !route.folder && view === v.id
-                                ? 'page'
-                                : undefined
-                            }
-                            onClick={() => go({ view: v.id, account: a.id })}
-                          >
-                            <v.icon size={15} strokeWidth={1.65} />
-                            <span>{v.title}</span>
-                            {v.id === 'inbox' && accountUnread[a.id] > 0 && (
-                              <small>{accountUnread[a.id].toLocaleString()}</small>
-                            )}
-                          </button>
-                        ))}
-                      {(boxesByAccount[a.id] || [])
-                        .filter((b) => !b.role)
-                        .map((b) => (
-                          <div
-                            className="folder-nav-row [&_.nav-item]:flex-1 [&_.nav-item]:min-w-0 [&>.button]:opacity-0 [&:hover>.button]:opacity-100 [&:focus-within>.button]:opacity-100 flex items-center"
-                            key={b.id}
-                          >
-                            <button
-                              className={cn(
-                                navItem,
-                                route.folder === b.id && route.account === a.id && 'active',
-                              )}
-                              aria-current={
-                                route.folder === b.id && route.account === a.id ? 'page' : undefined
-                              }
-                              onClick={() => go({ view: 'all', account: a.id, folder: b.id })}
+                      {accountViews.map((v) => {
+                        const node = tree.find((n) => n.box.role === v.id)
+                        const hidden = hiddenIn(node)
+                        const unread =
+                          (v.id === 'inbox' ? accountUnread[a.id] || 0 : 0) + hidden.unread
+                        const current = route.account === a.id && !route.folder && view === v.id
+                        return (
+                          <Fragment key={v.id}>
+                            <TreeItem
+                              name={v.title}
+                              open={node?.children.length ? isOpen(node) : undefined}
+                              onToggle={() => node && toggleFolder(node)}
                             >
-                              <Folder size={14} />
-                              <span title={b.name}>{b.name}</span>
-                              {b.unreadEmails > 0 && (
-                                <small>{b.unreadEmails.toLocaleString()}</small>
+                              <button
+                                className={cn(navItem, (current || hidden.current) && 'active')}
+                                aria-current={current ? 'page' : undefined}
+                                onClick={() => go({ view: v.id, account: a.id })}
+                              >
+                                <v.icon size={15} strokeWidth={1.65} />
+                                <span>{v.title}</span>
+                                {unread > 0 && <small>{unread.toLocaleString()}</small>}
+                              </button>
+                            </TreeItem>
+                            {node &&
+                              isOpen(node) &&
+                              folderRows(node.children, isOpen, 1).map((row) =>
+                                folderRow(row, row.depth),
                               )}
-                            </button>
-                            <Dropdown
-                              trigger={
-                                <Button variant="ghost" size="icon" aria-label={'Manage ' + b.name}>
-                                  <MoreHorizontal size={13} />
-                                </Button>
-                              }
-                            >
-                              <MenuItem
-                                disabled={!b.rights.mayRename}
-                                onClick={() => onFolderAction('rename', a.id, b)}
-                              >
-                                Rename folder
-                              </MenuItem>
-                              <MenuItem
-                                danger
-                                disabled={!b.rights.mayDelete}
-                                onClick={() => onFolderAction('delete', a.id, b)}
-                              >
-                                Delete folder
-                              </MenuItem>
-                            </Dropdown>
-                          </div>
-                        ))}
+                          </Fragment>
+                        )
+                      })}
+                      {folderRows(folders, isOpen).map((row) => folderRow(row, row.depth))}
                       <button
                         className={cn(navItem, 'account-create-folder text-muted')}
                         onClick={() => onFolderAction('create', a.id)}
                       >
-                        <Plus size={14} />
+                        <Plus size={15} strokeWidth={1.65} />
                         <span>New folder</span>
                       </button>
                     </div>

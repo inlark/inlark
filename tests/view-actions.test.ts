@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { Mailbox } from '@inlark/core'
 import { offersAction } from '../apps/desktop/src/renderer/src/view-actions'
 
 describe('actions offered per view', () => {
@@ -106,15 +107,32 @@ describe('action wording', async () => {
     ).toBe('No unread conversations')
   })
 
+  const folder = (name: string, ...parents: string[]) => ({
+    box: { name } as Mailbox,
+    parents,
+    children: [],
+  })
+  const found = (folders: ReturnType<typeof folder>[], text: string) =>
+    matchFolders(folders, text).map((f) => f.box.name)
+
   it('finds folders by any part of their name, word starts first', () => {
-    const folders = [{ name: 'Archive' }, { name: 'Receipts' }, { name: 'Projects' }]
-    expect(matchFolders(folders, 'r').map((f) => f.name)).toEqual([
-      'Receipts',
-      'Archive',
-      'Projects',
-    ])
-    expect(matchFolders(folders, 'PRO').map((f) => f.name)).toEqual(['Projects'])
+    const folders = [folder('Archive'), folder('Receipts'), folder('Projects')]
+    expect(found(folders, 'r')).toEqual(['Receipts', 'Archive', 'Projects'])
+    expect(found(folders, 'PRO')).toEqual(['Projects'])
     expect(matchFolders(folders, '  ')).toBe(folders)
-    expect(matchFolders(folders, 'zzz')).toEqual([])
+    expect(found(folders, 'zzz')).toEqual([])
+  })
+
+  it('finds nested folders by the folders around them, after matching names', () => {
+    const folders = [
+      folder('Apples', 'Fruit'),
+      folder('Oranges', 'Fruit', 'Apples'),
+      folder('Fruit'),
+      folder('Bills'),
+    ]
+    expect(found(folders, 'fruit')).toEqual(['Fruit', 'Apples', 'Oranges'])
+    expect(found(folders, 'fruit / app')).toEqual(['Apples', 'Oranges'])
+    expect(found(folders, 'fruit oranges')).toEqual(['Oranges'])
+    expect(found(folders, '/')).toEqual([])
   })
 })
