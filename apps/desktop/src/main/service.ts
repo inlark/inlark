@@ -124,6 +124,14 @@ export const CONNECTIONS_VERSION = 2
 type Secrets = { password?: string; outgoingPassword?: string; microsoft?: MicrosoftSession }
 const remembered = (c: Connection) =>
   !!(c.secret || c.localSecret || c.microsoft?.secret || c.microsoft?.localSecret)
+/** Keep the saved order as logins finish. One JMAP login can replace several accounts. */
+function replaceLogin<T>(items: T[], belongs: (item: T) => boolean, next: T[]): T[] {
+  const index = items.findIndex(belongs)
+  if (index < 0) return [...items, ...next]
+  const result = items.filter((item) => !belongs(item))
+  result.splice(index, 0, ...next)
+  return result
+}
 /** Problems only the user can resolve, as opposed to a server that is unreachable for now. */
 const needsUser = (error: unknown) => isProviderError(error, 'authentication', 'imapDisabled')
 /** Adds or removes the size limit that applies while a mailbox sends through Graph. */
@@ -945,7 +953,7 @@ export class MailService {
       }
       // A slow login must never restore an account the user removed while it was connecting.
       if (previous) ensurePresent()
-      this.connections = [...this.connections.filter((c) => c.id !== id), connection]
+      this.connections = replaceLogin(this.connections, (c) => c.id === id, [connection])
       await this.saveConnections()
       const old = this.providers.get(id)
       if (old) {
@@ -969,7 +977,7 @@ export class MailService {
       }
       if (input.microsoft?.grant) this.microsoftAuth().release(input.microsoft.grant)
     }
-    this.accounts = [...this.accounts.filter((a) => a.connectionId !== id), ...accounts]
+    this.accounts = replaceLogin(this.accounts, (a) => a.connectionId === id, accounts)
     provider.subscribe((event) => {
       if (this.disposed || this.providers.get(id) !== provider) return
       if (event.type === 'indexing' && event.accountId && event.indexing) {
@@ -996,7 +1004,9 @@ export class MailService {
       // Historical indexing adds older mail; only live changes may produce notifications.
       if (!event.historical) void this.refreshConnection(id)
     })
-    this.status(id, 'connected')
+    // The provider already returned connected accounts. Comparing their status now would
+    // suppress the update for a window that still shows the previous accounts as connecting.
+    this.patchAccounts(id, { status: 'connected', error: undefined })
     if (!reconnecting) this.outgoing(id, undefined)
     void this.refreshConnection(id)
     this.log('connected', input.config.protocol)

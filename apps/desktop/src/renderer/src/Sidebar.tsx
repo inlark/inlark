@@ -249,24 +249,28 @@ export function Sidebar({
       </div>
       <div
         className={cn(
-          'sidebar-tools absolute top-3 right-3 flex items-center gap-1 shrink-0 [&_.button]:size-8 [&_.button]:min-h-8',
-          '[&_.button]:p-0 [.sidebar-collapsed_&]:static',
+          'sidebar-tools absolute top-3 right-3 flex items-center gap-1 shrink-0 [&_.button]:p-0 [.sidebar-collapsed_&]:static',
           '[.sidebar-collapsed_&]:flex-col [.sidebar-collapsed_&]:gap-1.5 [.sidebar-collapsed_&]:pt-0',
           '[.sidebar-collapsed_&]:pb-3.75 [.sidebar-collapsed_&]:px-0 max-[700px]:right-1.75 max-[700px]:gap-[2px]',
           'max-[700px]:[&_.button]:w-6 max-[700px]:[&_.button]:h-6 max-[700px]:[&_.button]:min-h-6',
           '[@media(max-height:760px)]:top-2 [@media(max-height:760px)]:[.sidebar-collapsed_&]:pb-3',
         )}
       >
-        <IconButton label="Search and commands" shortcut={keys('commandMenu')} onClick={onSearch}>
+        <IconButton
+          className="size-8 min-h-8"
+          label="Search and commands"
+          shortcut={keys('commandMenu')}
+          onClick={onSearch}
+        >
           <Search size={17} />
         </IconButton>
         <IconButton
-          className="sidebar-compose rounded-lg bg-primary-solid text-white shadow-[inset_0_1px_#fff2,0_1px_3px_#0002] [&:hover:not(:disabled)]:bg-primary-solid/85 [&:hover:not(:disabled)]:text-white"
+          className="sidebar-compose size-6.75 min-h-6.75 rounded-[7px] bg-raised text-strong"
           label="Compose"
           shortcut={keys('compose')}
           onClick={onCompose}
         >
-          <SquarePen size={18} strokeWidth={1.8} />
+          <SquarePen size={16} />
         </IconButton>
       </div>
       <div className="sidebar-scroll flex-1 min-h-0 overflow-y-hidden [scrollbar-gutter:stable] -mr-2.25 pt-0 pb-4 pr-[3px] pl-0 hover:overflow-y-auto focus-within:overflow-y-auto">

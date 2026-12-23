@@ -62,6 +62,7 @@ let startup: StartupManager
 let service: MailService
 const updates = new UpdateManager((status) => send({ type: 'update', status }))
 const pendingEvents: AppEvent[] = []
+let pendingAccounts: AppEvent | undefined
 const demo = process.argv.includes('--demo')
 const demoAvatars = demo ? new SenderAvatarResolver() : null
 const smoke = process.argv.includes('--smoke-test')
@@ -72,6 +73,7 @@ function send(event: AppEvent) {
   if (event.type === 'open' || event.type === 'mailto') show()
   if (window && rendererReady) window.webContents.send('mail:event', event)
   else if (event.type === 'open' || event.type === 'mailto') pendingEvents.push(event)
+  else if (event.type === 'accounts') pendingAccounts = event
   if (event.type === 'unread' && tray) {
     unreadCount = event.count
     tray.setImage(trayImage(unreadCount > 0))
@@ -324,6 +326,10 @@ else {
         },
         ready: () => {
           rendererReady = true
+          if (pendingAccounts) {
+            window?.webContents.send('mail:event', pendingAccounts)
+            pendingAccounts = undefined
+          }
           for (const event of pendingEvents.splice(0)) window?.webContents.send('mail:event', event)
         },
         encryptionStatus: service.encryptionStatus,
@@ -338,7 +344,12 @@ else {
         unlockEncryption: service.unlockEncryption,
         lockEncryption: service.lockEncryption,
         transferEncryption: service.transferEncryption,
-        bootstrap: service.bootstrap,
+        bootstrap: () => {
+          // The snapshot includes all earlier changes. Keep only the latest account update
+          // between taking it and the window registering its listener and calling ready.
+          pendingAccounts = undefined
+          return service.bootstrap()
+        },
         updateStatus: updates.getStatus,
         discover: service.discover,
         startMicrosoftSignIn: service.startMicrosoftSignIn,
