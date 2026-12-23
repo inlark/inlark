@@ -15,7 +15,7 @@ vi.mock('electron', () => ({
   shell: {},
   Notification: { isSupported: () => false },
 }))
-import { MailService } from '../apps/desktop/src/main/service'
+import { CONNECTIONS_VERSION, MailService, type Connection } from '../apps/desktop/src/main/service'
 import { JsonStore, encryptSecret } from '../apps/desktop/src/main/storage'
 import { JmapProvider, JmapError, draftFingerprint } from '../packages/jmap/src'
 import {
@@ -252,6 +252,43 @@ describe('durable mail operations', () => {
     await service.init()
     await vi.waitFor(() => expect(service.accounts[0].status).toBe('connected'))
     expect(service.accounts[0].sessionOnly).toBe(false)
+  })
+  it('updates the window in saved order as logins finish after bootstrap', async () => {
+    service.dispose()
+    const saved = [account, { ...account, id: 'second', connectionId: 'other' }]
+    await store.write(
+      'connections',
+      saved.map((a) => ({
+        id: a.connectionId,
+        name: a.name,
+        config: { protocol: 'jmap', serverUrl: 'https://mail.example', username: a.email },
+        localSecret: 'disposable',
+        accounts: [a],
+      })),
+      CONNECTIONS_VERSION,
+    )
+    const finish: ((accounts: Account[]) => void)[] = []
+    vi.mocked(JmapProvider.prototype.connect).mockImplementation(
+      () => new Promise((resolve) => finish.push(resolve)),
+    )
+    let shown: Account[] = []
+    service = new MailService(store, (event) => {
+      if (event.type === 'accounts') shown = event.accounts
+    })
+    await service.init()
+    shown = (await service.bootstrap()).accounts
+    const statuses = () => shown.map((a) => a.status)
+    expect(statuses()).toEqual(['connecting', 'connecting'])
+    // The second login finishes first. Neither the sidebar nor the fallback sender should move.
+    finish[1]([{ ...saved[1] }])
+    await vi.waitFor(() => expect(statuses()).toEqual(['connecting', 'connected']))
+    finish[0]([{ ...saved[0] }])
+    await vi.waitFor(() => expect(statuses()).toEqual(['connected', 'connected']))
+    expect(shown.map((a) => a.id)).toEqual(saved.map((a) => a.id))
+    const logins = await store.read<Connection[]>('connections', [], {
+      version: CONNECTIONS_VERSION,
+    })
+    expect(logins.map((c) => c.id)).toEqual(saved.map((a) => a.connectionId))
   })
   it('keeps the chosen avatar across reconnects and restarts', async () => {
     await service.connect({
