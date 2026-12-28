@@ -320,7 +320,7 @@ export function SettingsPanel({
           </nav>
           <div
             className={cn(
-              'settings-content flex-1 min-w-0 overflow-auto scroll-py-4 pt-6 pb-8 pl-8 pr-12',
+              'settings-content flex-1 min-w-0 overflow-auto [scrollbar-gutter:stable] scroll-py-4 pt-6 pb-8 pl-8 pr-12',
               '[&>h3]:text-strong max-[700px]:pt-12 max-[700px]:pb-5 max-[700px]:px-5',
               tab === 'shortcuts' &&
                 'scroll-pt-16 [&_.shortcut-toolbar]:sticky [&_.shortcut-toolbar]:top-0 [&_.shortcut-toolbar]:z-2 [&_.shortcut-toolbar]:-my-2.5 [&_.shortcut-toolbar]:py-2.5 [&_.shortcut-toolbar]:bg-surface',

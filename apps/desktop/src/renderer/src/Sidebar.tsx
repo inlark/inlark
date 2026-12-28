@@ -49,10 +49,10 @@ export const views: { id: View; title: string; icon: typeof Inbox; shortcut?: Sh
   { id: 'trash', title: 'Trash', icon: Trash2, shortcut: 'goTrash' },
 ]
 const navItem = cn(
-  'nav-item my-0.5 flex h-[clamp(28px,5vh_-_3px,34px)] w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-secondary',
+  'nav-item my-0.5 flex h-(--nav-height) w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left text-[13px] text-secondary',
   'transition-colors duration-120 hover:bg-hover hover:text-foreground focus-visible:-outline-offset-2',
   '[&>svg]:text-muted [&>span:not(.account-mark,.shortcut-keys)]:flex-1 [&>span:not(.account-mark,.shortcut-keys)]:truncate',
-  '[&>.account-mark]:-mx-px [&_small]:text-[11px] [&_small]:tabular-nums [&_small]:text-muted',
+  '[&>.account-mark]:-mx-[0.5px] [&_small]:text-[11px] [&_small]:tabular-nums [&_small]:text-muted',
   '[&.active]:bg-primary/12 [&.active]:font-[550] [&.active]:text-strong [&.active>svg]:text-primary [&.active>small]:text-primary',
   '[.sidebar-collapsed_&]:justify-center [.sidebar-collapsed_&]:p-1.75',
 )
@@ -224,11 +224,11 @@ export function Sidebar({
   }, [accountsExpanded])
   // Lay out labels at their final width while only the outer rail changes size.
   const content = (
-    <div className="relative flex h-full w-[var(--rail)] flex-col px-3 [.sidebar-collapsed_&]:px-2.25 max-[700px]:px-2.5">
+    <div className="relative flex h-full w-[var(--rail)] flex-col px-3 [--nav-height:clamp(28px,5vh_-_3px,34px)] [.sidebar-collapsed_&]:px-2.25 max-[700px]:px-2.5">
       <div
         className={cn(
-          'sidebar-brand h-14 flex items-center gap-1.5 py-0 px-2 shrink-0 [.sidebar-collapsed_&]:justify-center',
-          '[.sidebar-collapsed_&]:p-1.25 max-[1100px]:px-1.25 max-[700px]:px-[3px] [@media(max-height:760px)]:h-12',
+          'sidebar-brand h-(--mail-header) flex items-center gap-1.5 py-0 px-2 shrink-0 [.sidebar-collapsed_&]:justify-center',
+          '[.sidebar-collapsed_&]:p-1.25 max-[1100px]:px-1.25 max-[700px]:px-[3px]',
         )}
       >
         <img
@@ -244,11 +244,11 @@ export function Sidebar({
       </div>
       <div
         className={cn(
-          'sidebar-tools absolute top-3 right-3 flex items-center gap-1 shrink-0 [&_.button]:p-0 [.sidebar-collapsed_&]:static',
-          '[.sidebar-collapsed_&]:flex-col [.sidebar-collapsed_&]:gap-1.5 [.sidebar-collapsed_&]:pt-0',
+          'sidebar-tools absolute top-0 right-3 flex h-(--mail-header) items-center gap-1 shrink-0 [&_.button]:p-0 [.sidebar-collapsed_&]:static',
+          '[.sidebar-collapsed_&]:flex-col [.sidebar-collapsed_&]:gap-1.5 [.sidebar-collapsed_&]:h-auto',
           '[.sidebar-collapsed_&]:pb-3.75 [.sidebar-collapsed_&]:px-0 max-[700px]:right-1.75 max-[700px]:gap-[2px]',
           'max-[700px]:[&_.button]:w-6 max-[700px]:[&_.button]:h-6 max-[700px]:[&_.button]:min-h-6',
-          '[@media(max-height:760px)]:top-2 [@media(max-height:760px)]:[.sidebar-collapsed_&]:pb-3',
+          '[@media(max-height:760px)]:[.sidebar-collapsed_&]:pb-3',
         )}
       >
         <IconButton
@@ -290,6 +290,7 @@ export function Sidebar({
                 aria-current={view === v.id && !route.account && !route.folder ? 'page' : undefined}
                 className={cn(
                   navItem,
+                  !collapsed && 'first:mt-[calc((var(--mail-toolbar)-1px-var(--nav-height))/2)]',
                   v.id === 'archive' &&
                     'nav-secondary-start mt-2.5 [@media(max-height:760px)]:mt-1',
                   view === v.id && !route.account && !route.folder && 'active',
@@ -522,7 +523,7 @@ export function Sidebar({
             aria-label="Your encryption key isn’t backed up. Back it up in Settings."
             onClick={() => onSettings('encryption')}
           >
-            <Key size={15} strokeWidth={1.65} />
+            <Key size={15} strokeWidth={1.65} className="mx-px" />
             {!collapsed && <span>Back up your key</span>}
           </button>
         )}
@@ -536,7 +537,7 @@ export function Sidebar({
             aria-label={sendingText + '. Review in Drafts.'}
             onClick={() => go({ view: 'drafts' })}
           >
-            <Send size={15} strokeWidth={1.65} />
+            <Send size={15} strokeWidth={1.65} className="mx-px" />
             {!collapsed && (
               <>
                 <span>Send status</span>
@@ -556,7 +557,7 @@ export function Sidebar({
             aria-label={statusText}
             onClick={() => onSettings('accounts')}
           >
-            <WifiOff size={15} strokeWidth={1.65} />
+            <WifiOff size={15} strokeWidth={1.65} className="mx-px" />
             {!collapsed && <span>{statusText}</span>}
           </button>
         )}
@@ -573,12 +574,11 @@ export function Sidebar({
         />
         <div
           className={cn(
-            'sidebar-footer flex items-center gap-1 border-t border-solid border-t-border pt-2 pb-2.5 px-0',
-            '[&>.nav-item]:flex-1 [&>.nav-item]:min-w-0 [&>.nav-item_kbd]:opacity-0 [&>.nav-item_kbd]:transition-[opacity]',
+            'sidebar-footer flex min-h-(--mail-footer) items-center gap-1 border-t border-solid border-t-border',
+            '[&>.nav-item]:min-w-0 [&>.nav-item_kbd]:opacity-0 [&>.nav-item_kbd]:transition-[opacity]',
             '[&>.nav-item_kbd]:duration-120 [&>.nav-item_kbd]:ease-[ease] [&>.nav-item:hover_kbd]:opacity-100',
             '[&>.nav-item:focus-visible_kbd]:opacity-100 [&>.button]:text-muted [.sidebar-collapsed_&]:flex-col',
-            '[.sidebar-collapsed_&]:items-stretch [.sidebar-collapsed_&>.button]:self-center [@media(max-height:760px)]:pt-1',
-            '[@media(max-height:760px)]:pb-1.5',
+            '[.sidebar-collapsed_&]:py-1.5',
           )}
         >
           {collapsed && (
@@ -591,7 +591,7 @@ export function Sidebar({
             </IconButton>
           )}
           <button
-            className={navItem}
+            className={cn(navItem, !collapsed && 'my-0 h-7.5 flex-1')}
             title={'Settings' + (keys('settings') ? ' · ' + keys('settings') : '')}
             aria-label="Settings"
             onClick={() => onSettings('general')}
@@ -621,7 +621,7 @@ export function Sidebar({
     </div>
   )
   return (
-    <aside className="sidebar w-[var(--rail)] shrink-0 overflow-clip transition-[width] duration-180 ease-out motion-reduce:transition-none">
+    <aside className="sidebar w-[var(--rail)] shrink-0 overflow-clip border-y border-transparent transition-[width] duration-180 ease-out motion-reduce:transition-none">
       {content}
     </aside>
   )
