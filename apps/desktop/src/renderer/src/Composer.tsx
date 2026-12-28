@@ -1,5 +1,5 @@
 import { cn } from '@inlark/ui'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useForm } from '@tanstack/react-form'
 import { Dialog } from '@base-ui/react/dialog'
@@ -20,6 +20,7 @@ import {
   Trash2,
   Check,
   AlertCircle,
+  Minus,
   ArrowUpRight,
   FileText,
   Lock,
@@ -97,8 +98,13 @@ function draftProblem(draft: Draft): { text: string; detail?: string } | undefin
   }
 }
 
+export type ComposerMode = 'writing' | 'reading' | 'popup' | 'minimized'
+
 export function Composer({
   initial,
+  container,
+  mode,
+  onModeChange,
   accounts,
   settings,
   suggestions,
@@ -109,6 +115,9 @@ export function Composer({
   onSaved,
 }: {
   initial: Draft
+  container: RefObject<HTMLElement | null>
+  mode: ComposerMode
+  onModeChange: (mode: ComposerMode) => void
   suggestions: Address[]
   accounts: Account[]
   settings: Settings
@@ -588,13 +597,14 @@ export function Composer({
     setShowCc(true)
     requestAnimationFrame(() => document.getElementById('compose-' + field)?.focus())
   }
-  const canEdit = !linkOpen && !discardOpen && !locked
+  const active = mode === 'writing' && !linkOpen && !discardOpen
+  const canEdit = active && !locked
   useShortcutHandlers(shortcuts.bindings, {
     // Composer commands deliberately work while writing; custom typing keys stay quiet.
     send: {
       ignoreInputs: ignoreInputsForCommand,
       run: () => void send(),
-      enabled: !linkOpen && !discardOpen && canSubmit,
+      enabled: active && canSubmit,
     },
     attachFiles: {
       run: () => void attachFiles(),
@@ -614,12 +624,12 @@ export function Composer({
     expandComposer: {
       ignoreInputs: ignoreInputsForCommand,
       run: () => setExpanded((current) => !current),
-      enabled: !linkOpen && !discardOpen,
+      enabled: active,
     },
     saveClose: {
       ignoreInputs: ignoreInputsForCommand,
       run: () => void close(),
-      enabled: !linkOpen && !discardOpen && !sending && !changingFrom,
+      enabled: active && !sending && !changingFrom,
     },
     discardDraft: {
       run: () => setDiscardOpen(true),
@@ -675,30 +685,48 @@ export function Composer({
   const senderAddress = identity?.email ?? (senderMissing ? '' : account.email)
   return (
     <Dialog.Root
-      open
+      open={mode !== 'minimized'}
+      modal={false}
       disablePointerDismissal
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        // Escape belongs to the reader, search or another dialog when focus is outside.
+        if (details.reason === 'escape-key' && mode !== 'writing') {
+          details.cancel()
+          details.allowPropagation()
+          return
+        }
         if (!open && !sending && !changingFrom) void close()
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="compose-backdrop fixed inset-x-0 bottom-0 top-(--titlebar-height) bg-[#0004] z-70 transition-[opacity] duration-160 ease-[ease] data-starting-style:opacity-0 data-ending-style:opacity-0" />
+      {mode === 'minimized' && (
+        <button
+          className="order-last flex h-11 shrink-0 items-center gap-2.5 border-t border-border-strong bg-raised px-(--mail-gutter) text-[13px] font-medium text-strong hover:bg-hover focus-visible:-outline-offset-2"
+          aria-label={'Restore composer: ' + (draft.subject || title)}
+          onClick={() => onModeChange('writing')}
+        >
+          <ComposeIcon size={16} className="shrink-0 text-primary" />
+          <span className="flex-1 truncate text-left">{draft.subject || title}</span>
+          <span className="text-[12px] font-normal text-muted">Resume writing</span>
+          <ArrowUpRight size={15} className="shrink-0 text-muted" />
+        </button>
+      )}
+      {/* Keep the editor and recipient fields mounted while the mailbox has the full window. */}
+      <Dialog.Portal container={container} className="contents" keepMounted>
         <Dialog.Popup
           className={cn(
-            'composer fixed right-6 bottom-6 w-[min(660px,_calc(100vw_-_48px))]',
-            'h-[min(700px,_calc(100vh_-_48px_-_var(--titlebar-height)))]',
-            'bg-surface border border-solid border-border-strong rounded-2xl shadow-popup z-71 flex flex-col overflow-y-auto',
+            'composer flex shrink-0 flex-col overflow-y-auto rounded-xl border border-border-strong bg-surface',
             'transition-[opacity,transform,filter] duration-160 ease-[ease] data-starting-style:opacity-0',
             'data-nested-dialog-open:brightness-[0.62]',
             'data-starting-style:transform-[translateY(10px)_scale(0.99)] data-ending-style:opacity-0',
             'data-ending-style:transform-[translateY(10px)_scale(0.99)]',
-            expanded &&
-              'composer-expanded top-[50%] left-[50%] right-auto bottom-auto transform-[translate(-50%,_-50%)] h-[85vh] w-[min(900px,_90vw)] rounded-[11px] data-starting-style:transform-[translate(-50%,_-48%)_scale(0.99)] data-ending-style:transform-[translate(-50%,_-48%)_scale(0.99)]',
+            expanded
+              ? 'composer-expanded fixed top-1/2 left-1/2 z-71 h-[85vh] w-[min(900px,_90vw)] transform-[translate(-50%,_-50%)] shadow-popup data-starting-style:transform-[translate(-50%,_-48%)_scale(0.99)] data-ending-style:transform-[translate(-50%,_-48%)_scale(0.99)]'
+              : 'ml-2 w-[min(40vw,660px)] max-[1120px]:fixed max-[1120px]:right-4 max-[1120px]:bottom-4 max-[1120px]:z-71 max-[1120px]:h-[min(700px,_calc(100vh_-_48px_-_var(--titlebar-height)))] max-[1120px]:w-[min(520px,_55vw)] max-[1120px]:shadow-popup',
           )}
           initialFocus={() =>
-            initial.to.length && initial.subject && !locked
+            draft.to.length && draft.subject && !locked
               ? document.querySelector<HTMLElement>('.compose-editor')
-              : document.getElementById(initial.to.length ? 'compose-subject' : 'compose-to')
+              : document.getElementById(draft.to.length ? 'compose-subject' : 'compose-to')
           }
         >
           <Dialog.Title className="sr-only">Compose email</Dialog.Title>
@@ -731,6 +759,9 @@ export function Composer({
                   {draftStatus}
                 </span>
               </span>
+              <IconButton label="Minimize composer" onClick={() => onModeChange('minimized')}>
+                <Minus size={16} />
+              </IconButton>
               <IconButton
                 label={expanded ? 'Restore composer size' : 'Expand composer'}
                 shortcut={keys('expandComposer')}

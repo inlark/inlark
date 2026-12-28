@@ -184,6 +184,7 @@ const messageColorOptions: { value: NonNullable<Preferences['messageColors']>; l
 
 export function SettingsPanel({
   open,
+  composing,
   onClose,
   bootstrap,
   onChange,
@@ -192,6 +193,7 @@ export function SettingsPanel({
   addAccount = false,
 }: {
   open: boolean
+  composing: boolean
   onClose: () => void
   bootstrap: Bootstrap
   onChange: (settings: Preferences) => void
@@ -711,7 +713,17 @@ export function SettingsPanel({
                                   Reconnect
                                 </MenuItem>
                                 <div className="account-menu-divider h-[1px] m-1.25 bg-border" />
-                                <MenuItem danger onClick={() => setRemove(account)}>
+                                <MenuItem
+                                  danger
+                                  onClick={() => {
+                                    if (composing)
+                                      notify(
+                                        'Save and close your draft before removing an account.',
+                                        'info',
+                                      )
+                                    else setRemove(account)
+                                  }}
+                                >
                                   <Trash2 size={14} />
                                   Remove account…
                                 </MenuItem>
