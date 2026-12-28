@@ -1,5 +1,5 @@
 import { cn } from '@inlark/ui'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useForm } from '@tanstack/react-form'
 import { Dialog } from '@base-ui/react/dialog'
@@ -102,7 +102,6 @@ export type ComposerMode = 'writing' | 'reading' | 'popup' | 'minimized'
 
 export function Composer({
   initial,
-  container,
   mode,
   onModeChange,
   accounts,
@@ -115,7 +114,6 @@ export function Composer({
   onSaved,
 }: {
   initial: Draft
-  container: RefObject<HTMLElement | null>
   mode: ComposerMode
   onModeChange: (mode: ComposerMode) => void
   suggestions: Address[]
@@ -710,18 +708,19 @@ export function Composer({
           <ArrowUpRight size={15} className="shrink-0 text-muted" />
         </button>
       )}
-      {/* Keep the editor and recipient fields mounted while the mailbox has the full window. */}
-      <Dialog.Portal container={container} className="contents" keepMounted>
+      {/* Keep the editor and recipient fields mounted while minimized. */}
+      <Dialog.Portal keepMounted>
         <Dialog.Popup
           className={cn(
-            'composer flex shrink-0 flex-col overflow-y-auto rounded-xl border border-border-strong bg-surface',
+            'composer fixed right-6 bottom-6 w-[min(660px,_calc(100vw_-_48px))]',
+            'h-[min(700px,_calc(100vh_-_48px_-_var(--titlebar-height)))]',
+            'bg-surface border border-solid border-border-strong rounded-2xl shadow-popup z-71 flex flex-col overflow-y-auto',
             'transition-[opacity,transform,filter] duration-160 ease-[ease] data-starting-style:opacity-0',
             'data-nested-dialog-open:brightness-[0.62]',
             'data-starting-style:transform-[translateY(10px)_scale(0.99)] data-ending-style:opacity-0',
             'data-ending-style:transform-[translateY(10px)_scale(0.99)]',
-            expanded
-              ? 'composer-expanded fixed top-1/2 left-1/2 z-71 h-[85vh] w-[min(900px,_90vw)] transform-[translate(-50%,_-50%)] shadow-popup data-starting-style:transform-[translate(-50%,_-48%)_scale(0.99)] data-ending-style:transform-[translate(-50%,_-48%)_scale(0.99)]'
-              : 'ml-2 w-[min(40vw,660px)] max-[1120px]:fixed max-[1120px]:right-4 max-[1120px]:bottom-4 max-[1120px]:z-71 max-[1120px]:h-[min(700px,_calc(100vh_-_48px_-_var(--titlebar-height)))] max-[1120px]:w-[min(520px,_55vw)] max-[1120px]:shadow-popup',
+            expanded &&
+              'composer-expanded top-[50%] left-[50%] right-auto bottom-auto transform-[translate(-50%,_-50%)] h-[85vh] w-[min(900px,_90vw)] rounded-[11px] data-starting-style:transform-[translate(-50%,_-48%)_scale(0.99)] data-ending-style:transform-[translate(-50%,_-48%)_scale(0.99)]',
           )}
           initialFocus={() =>
             draft.to.length && draft.subject && !locked

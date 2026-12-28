@@ -290,8 +290,7 @@ export function App() {
   const [folderDialog, setFolderDialog] = useState<FolderDialogState>()
   const [moveTargets, setMoveTargets] = useState<MutationTarget[]>(),
     [confirmAction, setConfirmAction] = useState<MailAction>()
-  const shell = useRef<HTMLDivElement>(null),
-    listRef = useRef<HTMLDivElement>(null),
+  const listRef = useRef<HTMLDivElement>(null),
     listHandle = useRef<ConversationListHandle>(null),
     navigation = useRef(0),
     offsets = useRef(new Map<string, number>()),
@@ -562,8 +561,6 @@ export function App() {
     !!confirmAction
   const go = (next: Partial<typeof route>, reset = true) => {
     navigation.current++
-    // In a narrow window the floating editor would cover the mail we just opened.
-    if (composer && window.matchMedia('(width < 1120px)').matches) setComposerMode('minimized')
     if (reset) {
       setSelected(new Set())
       setDraftSelected(new Set())
@@ -2074,7 +2071,6 @@ export function App() {
     )
   return (
     <div
-      ref={shell}
       onKeyDown={(event) => {
         // Enter activates a tabbed-to button, even when it also opens the focused conversation.
         if (
@@ -2147,7 +2143,6 @@ export function App() {
               <Composer
                 key={composer.id}
                 initial={composer}
-                container={shell}
                 mode={composerMode}
                 onModeChange={setComposerMode}
                 suggestions={suggestions}

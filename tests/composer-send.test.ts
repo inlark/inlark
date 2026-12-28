@@ -60,7 +60,6 @@ function renderComposer(initial: Draft, sender = initial.identityId, undoSendSec
       { client },
       createElement(Composer, {
         initial,
-        container: { current: null },
         mode: 'writing',
         onModeChange: vi.fn(),
         suggestions: [],
