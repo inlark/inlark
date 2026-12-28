@@ -222,14 +222,9 @@ export function Sidebar({
   useEffect(() => {
     localStorage.setItem('sidebar-accounts-expanded', String(accountsExpanded))
   }, [accountsExpanded])
-  return (
-    <aside
-      className={cn(
-        'sidebar relative w-56 shrink-0 flex flex-col py-0 px-3 overflow-hidden [.sidebar-collapsed_&]:w-16',
-        '[.sidebar-collapsed_&]:py-0 [.sidebar-collapsed_&]:px-2.25 max-[1100px]:w-51 max-[700px]:w-47 max-[700px]:py-0',
-        'max-[700px]:px-2.5',
-      )}
-    >
+  // Lay out labels at their final width while only the outer rail changes size.
+  const content = (
+    <div className="relative flex h-full w-[var(--rail)] flex-col px-3 [.sidebar-collapsed_&]:px-2.25 max-[700px]:px-2.5">
       <div
         className={cn(
           'sidebar-brand h-14 flex items-center gap-1.5 py-0 px-2 shrink-0 [.sidebar-collapsed_&]:justify-center',
@@ -623,6 +618,11 @@ export function Sidebar({
           )}
         </div>
       </div>
+    </div>
+  )
+  return (
+    <aside className="sidebar w-[var(--rail)] shrink-0 overflow-clip transition-[width] duration-180 ease-out motion-reduce:transition-none">
+      {content}
     </aside>
   )
 }

@@ -386,6 +386,16 @@ export function App() {
     getNextPageParam: (last) => last.next,
     enabled: accounts.length > 0,
   })
+  // Show each manual request for at least one turn, including any wait for a queued reload.
+  const [manualRefreshes, setManualRefreshes] = useState(0)
+  const refreshMail = () => {
+    setManualRefreshes((count) => count + 1)
+    void Promise.allSettled([
+      refresh(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
+    ]).then(() => setManualRefreshes((count) => count - 1))
+  }
+  const refreshing = manualRefreshes > 0 || (mail.isFetching && !mail.isFetchingNextPage)
   const conversations = useMemo(
     () => listConversations(mail.data?.pages || [], pending, queryId),
     [mail.data, pending, queryId],
@@ -1287,7 +1297,7 @@ export function App() {
       compose: { run: () => void compose() },
       search: { run: focusSearch },
       refresh: {
-        run: () => void refresh(),
+        run: refreshMail,
         enabled: true,
         // F5 must refresh mail instead of reloading the app even when search has focus.
         // Keep custom letter bindings quiet while typing; modifier chords remain available.
@@ -1672,7 +1682,7 @@ export function App() {
       icon: RefreshCw,
       key: keys('refresh'),
       keywords: 'refresh sync reload',
-      run: () => void refresh(),
+      run: refreshMail,
     },
     ...(view !== 'drafts' && !route.thread
       ? [
@@ -2349,12 +2359,14 @@ export function App() {
                 <IconButton
                   label="Refresh mail"
                   shortcut={keys('refresh')}
-                  onClick={() => void refresh()}
+                  aria-busy={refreshing}
+                  onClick={refreshMail}
                 >
                   <RefreshCw
                     size={16}
                     className={cn(
-                      mail.isFetching && !mail.isFetchingNextPage && 'spin animate-spin',
+                      refreshing && 'spin motion-safe:animate-spin',
+                      manualRefreshes > 0 && 'text-primary motion-safe:[animation-duration:700ms]',
                     )}
                   />
                 </IconButton>
