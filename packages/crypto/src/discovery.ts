@@ -115,5 +115,17 @@ export function peerPrefersEncryption(peer?: PeerState) {
     Date.parse(peer.lastSeen) - Date.parse(peer.autocryptAt) <= 35 * 86400_000
   )
 }
+/** The armored keys in a file or pasted text, without the text or indentation around them. */
+export const armoredKeys = (text: string) =>
+  [
+    ...text.matchAll(
+      /-----BEGIN PGP (PUBLIC|PRIVATE) KEY BLOCK-----[\s\S]*?-----END PGP \1 KEY BLOCK-----/g,
+    ),
+  ].map(([block]) =>
+    block
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .join('\n'),
+  )
 export const setupCode = () =>
   Array.from({ length: 9 }, () => String(randomInt(10000)).padStart(4, '0')).join('-')

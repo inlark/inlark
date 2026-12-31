@@ -226,6 +226,11 @@ export const settingsSchema = z.object({
     .record(z.string().max(64), z.array(z.array(z.string().min(1).max(64)).min(1).max(4)).max(16))
     .optional(),
 })
+const fingerprint = z.string().regex(/^[a-f0-9]{40,64}$/)
+const keyData = z.union([
+  z.string().max(1024 * 1024),
+  z.instanceof(Uint8Array).refine((data) => data.byteLength <= 1024 * 1024),
+])
 export const ipcSchemas = {
   startupStatus: z.tuple([]),
   setStartup: z.tuple([
@@ -244,18 +249,17 @@ export const ipcSchemas = {
   ]),
   setEncryptionPreference: z.tuple([id, id, z.boolean(), z.boolean()]),
   exportEncryptionKey: z.tuple([
-    z.string().regex(/^[a-f0-9]{40,64}$/),
+    fingerprint,
     z.enum(['public', 'backup']),
     z.string().max(4096).optional(),
   ]),
-  revokeEncryptionKey: z.tuple([z.string().regex(/^[a-f0-9]{40,64}$/)]),
-  postponeEncryptionBackup: z.tuple([z.string().regex(/^[a-f0-9]{40,64}$/)]),
+  revokeEncryptionKey: z.tuple([fingerprint]),
+  postponeEncryptionBackup: z.tuple([fingerprint]),
   discoverEncryptionKeys: z.tuple([z.email().max(320), z.boolean().optional()]),
-  acceptEncryptionKey: z.tuple([
-    z.email().max(320),
-    z.string().regex(/^[a-f0-9]{40,64}$/),
-    z.boolean(),
-  ]),
+  acceptEncryptionKey: z.tuple([z.email().max(320), fingerprint, z.boolean()]),
+  readEncryptionKeys: z.tuple([z.email().max(320), keyData]),
+  addEncryptionKey: z.tuple([z.email().max(320), keyData, fingerprint, z.boolean()]),
+  removeEncryptionKey: z.tuple([z.email().max(320), fingerprint]),
   encryptionReadiness: z.tuple([id, id, z.array(recipientEmailSchema).max(600)]),
   unlockEncryption: z.tuple([z.string().max(4096).optional()]),
   lockEncryption: z.tuple([]),

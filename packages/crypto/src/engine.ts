@@ -7,6 +7,12 @@ export interface KeyInfo {
   binary: Uint8Array
   usable: boolean
   problem?: 'expired' | 'revoked' | 'unusable'
+  /** The name on the user ID for the requested address, or else on the first one. */
+  name?: string
+  created: string
+  expires?: string
+  /** The data held the private key too; `publicKey` and `binary` never do. */
+  private: boolean
 }
 export interface PrivateRecord {
   privateKey: string
@@ -25,6 +31,25 @@ const config: pgp.PartialConfig = {
   preferredSymmetricAlgorithm: pgp.enums.symmetric.aes256,
 }
 const normalize = (email: string) => email.trim().toLowerCase()
+/**
+ * The user ID to ask OpenPGP.js for. It compares addresses exactly, but keys may spell theirs
+ * with capitals, such as Security@example.com.
+ */
+async function userFor(key: pgp.Key, email: string): Promise<{ email: string }> {
+  const address = normalize(email),
+    spellings = key.users
+      .map((user) => user.userID?.email || '')
+      .filter((spelling) => normalize(spelling) === address)
+  for (const spelling of new Set([address, ...spellings])) {
+    try {
+      await key.getPrimaryUser(undefined, { email: spelling })
+      return { email: spelling }
+    } catch {
+      /* Another spelling may still be certified. */
+    }
+  }
+  return { email: address }
+}
 
 /** Runs only in the desktop's dedicated worker. Private key objects never leave it. */
 export class CryptoEngine {
@@ -75,28 +100,37 @@ export class CryptoEngine {
         if (email && !emails.includes(normalize(email)))
           throw new Error('This key does not match the email address.')
         let problem: KeyInfo['problem']
+        const expires = await key.getExpirationTime()
         if (await key.isRevoked()) problem = 'revoked'
         else {
-          const expires = await key.getExpirationTime()
           if (expires !== Infinity && (!expires || expires <= new Date())) problem = 'expired'
           else
             try {
               await key.getEncryptionKey(
                 undefined,
                 new Date(),
-                email ? { email: normalize(email) } : undefined,
+                email ? await userFor(key, email) : undefined,
               )
             } catch {
               problem = 'unusable'
             }
         }
-        const publicKey = key.toPublic()
+        const publicKey = key.toPublic(),
+          named = key.users.filter((user) => user.userID?.name),
+          name = (
+            named.find((user) => email && normalize(user.userID!.email) === normalize(email)) ||
+            named[0]
+          )?.userID?.name
         return {
           fingerprint: key.getFingerprint(),
           emails: [...new Set(emails)],
           publicKey: publicKey.armor(),
           binary: publicKey.write(),
           usable: !problem,
+          created: key.getCreationTime().toISOString(),
+          private: key.isPrivate(),
+          ...(expires instanceof Date ? { expires: expires.toISOString() } : {}),
+          ...(name ? { name } : {}),
           ...(problem ? { problem } : {}),
         }
       }),
@@ -104,8 +138,9 @@ export class CryptoEngine {
   }
   async autocryptKey(armoredKey: string, email: string): Promise<Uint8Array> {
     const key = await pgp.readKey({ armoredKey }),
-      primary = await key.getPrimaryUser(undefined, { email: normalize(email) }),
-      encryption = await key.getEncryptionKey(undefined, new Date(), { email: normalize(email) })
+      user = await userFor(key, email),
+      primary = await key.getPrimaryUser(undefined, user),
+      encryption = await key.getEncryptionKey(undefined, new Date(), user)
     if (!(encryption instanceof pgp.Subkey) || !primary.user.userID)
       throw new Error('Autocrypt requires an encryption subkey and an email user ID.')
     const packets = new pgp.PacketList<pgp.AnyPacket>()
@@ -148,7 +183,7 @@ export class CryptoEngine {
     if (!key.isDecrypted())
       key = await pgp.decryptKey({ privateKey: key, passphrase: password || '' })
     await this.inspect(key.toPublic().armor(), email)
-    if (!historical) await key.getSigningKey(undefined, new Date(), { email: normalize(email) })
+    if (!historical) await key.getSigningKey(undefined, new Date(), await userFor(key, email))
     return {
       privateKey: key.armor(),
       publicKey: key.toPublic().armor(),

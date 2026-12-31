@@ -34,12 +34,17 @@ export const recipientProblems: Record<Exclude<RecipientReadiness['status'], 're
   changed: 'Key changed',
   conflict: 'Several keys found',
 }
+export const keyProblems: Record<string, string> = {
+  expired: 'Expired',
+  revoked: 'Revoked',
+}
 const sourceLabels: Record<EncryptionKeySummary['sources'][number], string> = {
   own: 'created in inlark',
   import: 'imported',
   wkd: 'their provider’s key directory',
   autocrypt: 'mail they sent you',
   gossip: 'a message to several people',
+  manual: 'a key you added',
 }
 export const keySources = (key: EncryptionKeySummary) =>
   key.sources.map((source) => sourceLabels[source]).join(', ')

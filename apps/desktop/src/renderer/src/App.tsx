@@ -142,7 +142,7 @@ import {
 import { emptyListState } from './empty-states'
 import { AccountMark } from './AccountMark'
 import { lockVault, useEncryption } from './encryption-ui'
-import { useUnlock } from './encryption-actions'
+import { ContactKeyDialog, useUnlock } from './encryption-actions'
 import { HintIconButton } from './HintIconButton'
 import { targetAccounts, targetLimit } from './account-limits'
 import { newMessageAccount } from './compose-account'
@@ -251,6 +251,7 @@ export function App() {
   )
   const encryption = useEncryption()
   const [unlock, unlockDialog] = useUnlock()
+  const [findKey, setFindKey] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false),
     [settingsTab, setSettingsTab] = useState('general'),
     [addingAccount, setAddingAccount] = useState(false)
@@ -1995,6 +1996,7 @@ export function App() {
       />
       <ShortcutDialog open={help} onClose={() => setHelp(false)} />
       {unlockDialog}
+      <ContactKeyDialog email={findKey} onClose={() => setFindKey(undefined)} />
       <FilterDialog
         key={filterOpen ? 'filter-open' : 'filter-closed'}
         open={filterOpen}
@@ -2169,6 +2171,7 @@ export function App() {
               onUnsubscribe={() => void unsubscribe()}
               onUnlock={() => void unlock()}
               onOpenEncryption={() => openSettings('encryption')}
+              onFindKey={setFindKey}
               onSwitchedToLight={switchedToLight}
             />
           ) : (

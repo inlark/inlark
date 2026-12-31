@@ -227,6 +227,7 @@ export function EmailBody({
   onMailto,
   onUnlock,
   onOpenEncryption,
+  onFindKey,
 }: {
   message: Message
   remoteImages: boolean
@@ -241,6 +242,8 @@ export function EmailBody({
   /** Unlocks encryption keys, so an encrypted message can be read. */
   onUnlock?: () => void
   onOpenEncryption?: () => void
+  /** Opens the keys of a sender whose signature couldn't be checked. */
+  onFindKey?: (email: string) => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const observer = useRef<ResizeObserver | null>(null)
@@ -617,7 +620,9 @@ export function EmailBody({
     )
   return (
     <>
-      {message.security && !withheld(message.security) && <SecuritySummary message={message} />}
+      {message.security && !withheld(message.security) && (
+        <SecuritySummary message={message} onFindKey={onFindKey} />
+      )}
       {blocked && (
         <div className="image-notice flex gap-1.75 items-center text-muted text-[11px] pt-2 pb-4.25 px-0">
           <ImageOff size={13} />
@@ -742,6 +747,8 @@ interface ReaderProps {
   loading?: boolean
   onUnlock?: () => void
   onOpenEncryption?: () => void
+  /** Opens the keys of a sender whose signature couldn't be checked. */
+  onFindKey?: (email: string) => void
   /** Emails were switched to their white background by hand: the button, menu or shortcut. */
   onSwitchedToLight?: () => void
 }
@@ -832,6 +839,7 @@ export function Reader({
   loading = false,
   onUnlock,
   onOpenEncryption,
+  onFindKey,
   onSwitchedToLight,
 }: ReaderProps) {
   const keys = useShortcutText()
@@ -1317,6 +1325,7 @@ export function Reader({
                         onMailto={onMailto}
                         onUnlock={onUnlock}
                         onOpenEncryption={onOpenEncryption}
+                        onFindKey={onFindKey}
                       />
                       {attachments.length > 0 && (
                         <div className="attachment-list flex gap-2.5 flex-wrap mt-5">
