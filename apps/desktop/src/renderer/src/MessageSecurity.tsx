@@ -72,7 +72,13 @@ function Detail({
  * How a readable message was protected: encryption, signature, and whether the sender's key was
  * verified are separate things, so each is named on its own. Details explain what each means.
  */
-export function SecuritySummary({ message }: { message: Message }) {
+export function SecuritySummary({
+  message,
+  onFindKey,
+}: {
+  message: Message
+  onFindKey?: (email: string) => void
+}) {
   const security = message.security!
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -175,6 +181,16 @@ export function SecuritySummary({ message }: { message: Message }) {
           ) : security.signature === 'unknown' ? (
             <Detail icon={Signature} tone="neutral" title="Signature not checked">
               The sender’s key isn’t available here, so the signature couldn’t be checked.
+              {sender && onFindKey && (
+                <Button
+                  size="small"
+                  className="flex mt-2.5"
+                  onClick={() => onFindKey(sender.email)}
+                >
+                  <Key size={13} />
+                  Find or add their key…
+                </Button>
+              )}
             </Detail>
           ) : (
             <Detail icon={Signature} tone="neutral" title="Not signed">

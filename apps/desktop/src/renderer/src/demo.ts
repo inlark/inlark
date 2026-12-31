@@ -979,6 +979,8 @@ const encryption: EncryptionStatus = {
 if (welcome) Object.assign(encryption, { vault: 'absent', identities: [], keys: [] })
 /** Contacts whose sample mail says they prefer encryption. */
 const prefersEncryption = new Set(['maya.chen@gmail.com'])
+/** Contacts whose key in use was removed, so the next one must be chosen. */
+const needsReview = new Set<string>()
 const encryptionState = (): EncryptionStatus => structuredClone(encryption)
 const emitEncryption = (locked: boolean) =>
   listeners.forEach((fn) => fn({ type: 'encryption', locked }))
@@ -1057,6 +1059,7 @@ function readiness(
           ? 'ready'
           : (key.problem as 'revoked') || 'unusable'
     else if (usable.length > 1) status = 'conflict'
+    else if (usable.length && needsReview.has(email)) status = 'changed'
     else if (usable.length === 1) {
       key = usable[0]
       key.accepted = true
@@ -1209,6 +1212,45 @@ export const demoAPI: DesktopMailAPI = {
     }
     selected.confirmed = confirmed
     selected.retired = false
+    needsReview.delete(selected.email)
+    return encryptionState()
+  },
+  // Nothing is parsed in the browser: any key block stands for a sample key for this contact.
+  readEncryptionKeys: async (email, data) => {
+    await pause(300)
+    const text = typeof data === 'string' ? data : new TextDecoder().decode(data)
+    if (!text.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----'))
+      throw new Error(
+        'This doesn’t contain a public key. Choose a public key file, or copy the whole block from BEGIN to END.',
+      )
+    return [
+      {
+        fingerprint: sampleFingerprint(email.toLowerCase() + 'added'),
+        name: 'Sample contact',
+        created: '2025-12-04T12:00:00.000Z',
+        expires: '2030-12-03T12:00:00.000Z',
+        usable: true,
+      },
+    ]
+  },
+  addEncryptionKey: async (address, _data, fingerprint, confirmed) => {
+    const email = address.toLowerCase()
+    let key = encryption.keys.find((k) => k.email === email && k.fingerprint === fingerprint)
+    if (key) key.sources = [...new Set([...key.sources, 'manual' as const])]
+    else {
+      key = sampleKey(email, email + 'added', { sources: ['manual'] })
+      encryption.keys.push(key)
+    }
+    return demoAPI.acceptEncryptionKey(email, fingerprint, confirmed || key.confirmed)
+  },
+  removeEncryptionKey: async (address, fingerprint) => {
+    const email = address.toLowerCase()
+    const key = encryption.keys.find((k) => k.email === email && k.fingerprint === fingerprint)
+    encryption.keys = encryption.keys.filter((k) => k !== key)
+    if (key?.accepted) {
+      needsReview.add(email)
+      for (const other of encryption.keys) if (other.email === email) other.retired = false
+    }
     return encryptionState()
   },
   encryptionReadiness: async (accountId, identityId, recipients) => {

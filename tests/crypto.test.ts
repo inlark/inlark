@@ -18,6 +18,7 @@ import {
   splitEntity,
   header,
   armoredPayload,
+  armoredKeys,
   signedMime,
   encryptedMime,
   type PrivateRecord,
@@ -272,6 +273,29 @@ describe('OpenPGP interoperability and byte preserving MIME', () => {
         .fingerprint,
     ).toMatch(/^[a-f0-9]{40}$/)
   })
+  it('uses and advertises keys whose certified address is spelled with capitals', async () => {
+    const { publicKey, privateKey } = await pgp.generateKey({
+      type: 'ecc',
+      curve: 'ed25519Legacy',
+      subkeys: [{ curve: 'curve25519Legacy' }],
+      userIDs: [{ name: 'Security Team', email: 'SecurityReports@Encryption.test' }],
+      keyExpirationTime: 86400,
+      format: 'armored',
+    })
+    const email = 'securityreports@encryption.test',
+      [info] = await engine.inspect(publicKey, email)
+    expect(info).toMatchObject({
+      usable: true,
+      emails: [email],
+      name: 'Security Team',
+      private: false,
+    })
+    expect(Date.parse(info.expires!) - Date.parse(info.created)).toBe(86400_000)
+    const advertised = await engine.autocryptKey(publicKey, email)
+    expect((await engine.inspect(advertised, email))[0].usable).toBe(true)
+    expect((await engine.importPrivate(privateKey, email)).fingerprint).toBe(info.fingerprint)
+    expect((await engine.inspect(privateKey, email))[0]).toMatchObject({ private: true })
+  })
   it('retains revoked key state across refresh and decrypts history with a retired private key', async () => {
     const ciphertext = await engine.encrypt(await fixture('entity.mime'), [bob.publicKey]),
       revoked = await engine.revoke(bob.fingerprint),
@@ -342,6 +366,18 @@ describe('OpenPGP interoperability and byte preserving MIME', () => {
 })
 
 describe('discovery and Autocrypt state', () => {
+  it('finds every armored key in surrounding, indented text and leaves other blocks out', () => {
+    const block = (kind: string, body: string) =>
+      `-----BEGIN PGP ${kind} KEY BLOCK-----\n\n${body}\n=abcd\n-----END PGP ${kind} KEY BLOCK-----`
+    const page = [
+      'Report issues with our key:',
+      block('PUBLIC', 'first').replace(/^/gm, '    ').replace(/\n/g, '\r\n'),
+      '-----BEGIN PGP MESSAGE-----\n\nmessage\n-----END PGP MESSAGE-----',
+      block('PRIVATE', 'second'),
+    ].join('\n')
+    expect(armoredKeys(page)).toEqual([block('PUBLIC', 'first'), block('PRIVATE', 'second')])
+    expect(armoredKeys('-----BEGIN PGP PUBLIC KEY BLOCK-----\n\ncut off')).toEqual([])
+  })
   it('uses the specified WKD hash, original local-part query, and advanced/direct paths', () => {
     const urls = wkdUrls('Joe.Doe@Example.ORG')
     expect(urls.advanced).toBe(

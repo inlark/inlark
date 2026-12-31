@@ -12,6 +12,7 @@ import {
   type Message,
   type EncryptionStatus,
   type EncryptionIdentity,
+  type EncryptionKeyPreview,
   type EncryptionKeySummary,
   type EncryptionReadiness,
   type RecipientReadiness,
@@ -25,6 +26,7 @@ import {
   peerUpdate,
   peerPrefersEncryption,
   setupCode,
+  armoredKeys,
   splitEntity,
   header,
   securityKind,
@@ -37,6 +39,7 @@ import {
   decodedBody,
   type PrivateRecord,
   type CryptoMethods,
+  type KeyInfo,
   type PeerState,
 } from '@inlark/crypto'
 import { JsonStore, encryptSecret, decryptSecret, secureStorageAvailable } from './storage'
@@ -54,7 +57,7 @@ const candidateSchema = z.object({
   email: z.string(),
   publicKey: z.string().max(1024 * 1024),
   binary: z.string().max(2 * 1024 * 1024),
-  sources: z.array(z.enum(['own', 'import', 'wkd', 'autocrypt', 'gossip'])),
+  sources: z.array(z.enum(['own', 'import', 'wkd', 'autocrypt', 'gossip', 'manual'])),
   confirmed: z.boolean(),
   accepted: z.boolean(),
   usable: z.boolean(),
@@ -89,9 +92,18 @@ const stateSchema = z.object({
     }),
   ),
   refreshed: z.record(z.string(), z.number()),
+  /** Contacts whose accepted key was removed. Their next key must be chosen, not assumed. */
+  review: z.array(z.string()).default([]),
 })
 type State = z.infer<typeof stateSchema>
-const empty = (): State => ({ identities: {}, keys: [], accepted: {}, peers: {}, refreshed: {} })
+const empty = (): State => ({
+  identities: {},
+  keys: [],
+  accepted: {},
+  peers: {},
+  refreshed: {},
+  review: [],
+})
 export class EncryptionService {
   readonly vault: Vault
   private state = empty()
@@ -357,13 +369,21 @@ export class EncryptionService {
   ) {
     let key = this.state.keys.find((k) => k.email === email && k.fingerprint === info.fingerprint)
     if (key) {
-      const merged = await this.worker.call('mergePublic', key.publicKey, info.publicKey)
-      ;[info] = await this.worker.call('inspect', merged, email)
+      const incoming = info.publicKey
+      let before: string
+      do {
+        // Start over if another update arrived meanwhile, so neither one's revocation is lost.
+        before = key.publicKey
+        const merged = await this.worker.call('mergePublic', before, incoming)
+        ;[info] = await this.worker.call('inspect', merged, email)
+      } while (key.publicKey !== before)
       key.publicKey = info.publicKey
       key.binary = Buffer.from(info.binary).toString('base64')
       key.usable = info.usable
       key.problem = info.problem
-      if (!key.sources.includes(source)) key.sources.push(source)
+      // A key that turns out unusable is refused, so it doesn't count as added by hand.
+      if (!key.sources.includes(source) && (source !== 'manual' || key.usable))
+        key.sources.push(source)
     } else {
       key = {
         email,
@@ -430,13 +450,117 @@ export class EncryptionService {
       if (!selected) throw new Error('Choose a discovered key for this address.')
       const [info] = await this.worker.call('inspect', selected.publicKey, email)
       if (!info.usable) throw new Error('This key cannot be used for encryption.')
-      for (const key of this.state.keys.filter((k) => k.email === email)) {
-        key.accepted = key === selected
-        if (key !== selected) key.retired = true
+      return this.use(selected, confirmed)
+    })
+  }
+  private async use(selected: Candidate, confirmed: boolean) {
+    for (const key of this.state.keys.filter((k) => k.email === selected.email)) {
+      key.accepted = key === selected
+      if (key !== selected) key.retired = true
+    }
+    selected.confirmed = confirmed
+    selected.retired = false
+    this.state.accepted[selected.email] = selected.fingerprint
+    this.state.review = this.state.review.filter((email) => email !== selected.email)
+    await this.save()
+    return this.status()
+  }
+  /** The keys for one contact in a file or pasted text, combined with what is known of each. */
+  private async contactKeys(email: string, data: string | Uint8Array): Promise<KeyInfo[]> {
+    if (Object.values(this.state.identities).some((i) => i.email === email))
+      throw new Error('This is your own address. Manage its key under Your addresses in Settings.')
+    const text = typeof data === 'string' ? data : Buffer.from(data).toString('latin1'),
+      blocks: (string | Uint8Array)[] = armoredKeys(text),
+      found: KeyInfo[] = []
+    if (!blocks.length && typeof data !== 'string') blocks.push(data)
+    for (const block of blocks)
+      found.push(...(await this.worker.call('inspect', block).catch(() => [])))
+    if (found.some((k) => k.private))
+      throw new Error(
+        'This is a private key, which only its owner should have. Ask for the public key instead.',
+      )
+    if (!found.length)
+      throw new Error(
+        'This doesn’t contain a public key. Choose a public key file, or copy the whole block from BEGIN to END.',
+      )
+    // Copies of one key can differ, and a revocation in any of them counts.
+    const merged = new Map<string, KeyInfo>()
+    for (const key of found) {
+      const other = merged.get(key.fingerprint)
+      merged.set(
+        key.fingerprint,
+        other
+          ? (
+              await this.worker.call(
+                'inspect',
+                await this.worker.call('mergePublic', other.publicKey, key.publicKey),
+              )
+            )[0]
+          : key,
+      )
+    }
+    const matching = [...merged.values()].filter((k) => k.emails.includes(email))
+    if (!matching.length) {
+      const others = [...new Set(found.flatMap((k) => k.emails))]
+      throw new Error(
+        others.length
+          ? `This key is for ${others.slice(0, 3).join(', ')}, not ${email}.`
+          : 'This key doesn’t name an email address, so it can’t be matched to this contact.',
+      )
+    }
+    return Promise.all(
+      matching.map(async (key) => {
+        // A revocation or renewal inlark already has still counts.
+        const known = this.state.keys.find(
+            (k) => k.email === email && k.fingerprint === key.fingerprint,
+          ),
+          publicKey = known
+            ? await this.worker.call('mergePublic', known.publicKey, key.publicKey)
+            : key.publicKey
+        return (await this.worker.call('inspect', publicKey, email))[0]
+      }),
+    )
+  }
+  async readKeys(address: string, data: string | Uint8Array): Promise<EncryptionKeyPreview[]> {
+    const keys = await this.contactKeys(canonicalEmail(address), data)
+    return keys.map(({ fingerprint, name, created, expires, usable, problem }) => ({
+      fingerprint,
+      name,
+      created,
+      expires,
+      usable,
+      problem,
+    }))
+  }
+  addKey(address: string, data: string | Uint8Array, fingerprint: string, confirmed: boolean) {
+    return this.serial(async () => {
+      const email = canonicalEmail(address),
+        info = (await this.contactKeys(email, data)).find((k) => k.fingerprint === fingerprint)
+      if (!info) throw new Error('Choose a key for this address.')
+      if (!info.usable) throw new Error('This key cannot be used for encryption.')
+      const key = await this.candidate(info, email, 'manual')
+      if (!key.usable) {
+        // A revocation arrived meanwhile. Keep it, and leave the key in use alone.
+        await this.save()
+        throw new Error('This key cannot be used for encryption.')
       }
-      selected.confirmed = confirmed
-      selected.retired = false
-      this.state.accepted[email] = fingerprint
+      // Adding a verified key again, for example to renew it, keeps it verified.
+      return this.use(key, confirmed || key.confirmed)
+    })
+  }
+  removeKey(address: string, fingerprint: string) {
+    return this.serial(async () => {
+      const email = canonicalEmail(address),
+        key = this.state.keys.find((k) => k.email === email && k.fingerprint === fingerprint)
+      if (!key || key.sources.some((source) => source !== 'manual'))
+        throw new Error('Only keys you added yourself can be removed.')
+      this.state.keys = this.state.keys.filter((k) => k !== key)
+      if (this.state.accepted[email] === fingerprint) {
+        delete this.state.accepted[email]
+        if (!this.state.review.includes(email)) this.state.review.push(email)
+        // Using this key set the others aside. Offer them again.
+        for (const other of this.state.keys) if (other.email === email) other.retired = false
+      }
       await this.save()
       return this.status()
     })
@@ -473,13 +597,14 @@ export class EncryptionService {
       }
     }
     const senderReady = !!(identity?.enabled && own?.usable && this.vault.unlocked)
-    const recipients: RecipientReadiness[] = []
-    for (const email of [...new Set(addresses.map(canonicalEmail))]) {
-      let discoveryFailed = false
+    const recipients: RecipientReadiness[] = [],
+      emails = [...new Set(addresses.map(canonicalEmail))],
+      discoveryFailed = new Set<string>()
+    for (const email of emails) {
       try {
         await this.discover(email)
       } catch {
-        discoveryFailed = true
+        discoveryFailed.add(email)
       }
       const hintKey = accountId + '\n' + email
       if (this.hints && Date.now() - (this.hintsAt.get(hintKey) || 0) > 120_000) {
@@ -495,18 +620,24 @@ export class EncryptionService {
           /* Discovery failure cannot trigger a downgrade. */
         }
       }
-      const keys = this.state.keys.filter((k) => k.email === email && !k.retired)
-      for (const key of keys) {
-        try {
-          const [info] = await this.worker.call('inspect', key.publicKey, email)
-          key.usable = info.usable
-          key.problem = info.problem
-        } catch {
-          key.usable = false
-          key.problem = 'unusable'
-        }
+      for (const key of this.state.keys.filter((k) => k.email === email && !k.retired)) {
+        const { publicKey } = key
+        const info = await this.worker.call('inspect', publicKey, email).then(
+          ([info]) => info,
+          () => ({ usable: false, problem: 'unusable' }),
+        )
+        // An update that arrived meanwhile was inspected with it.
+        if (key.publicKey !== publicKey) continue
+        key.usable = info.usable
+        key.problem = info.problem
       }
-      const accepted = this.state.accepted[email],
+    }
+    // Keys may have been chosen, added or removed during the checks above. Decide from the
+    // current state without waiting in between, so an outdated key can't be accepted again.
+    let acceptedFirst = false
+    for (const email of emails) {
+      const keys = this.state.keys.filter((k) => k.email === email && !k.retired),
+        accepted = this.state.accepted[email],
         usable = keys.filter((k) => k.usable)
       let key = keys.find((k) => k.fingerprint === accepted),
         status: RecipientReadiness['status'] = 'missing'
@@ -519,16 +650,17 @@ export class EncryptionService {
               ? (key.problem as 'expired' | 'revoked')
               : 'unusable'
       else if (usable.length > 1) status = 'conflict'
+      else if (usable.length && this.state.review.includes(email)) status = 'changed'
       else if (usable.length === 1) {
         // A sole first-discovered key is accepted for use, but stays visibly unconfirmed.
         key = usable[0]
         status = 'ready'
         key.accepted = true
         this.state.accepted[email] = key.fingerprint
-        await this.save()
+        acceptedFirst = true
       } else if (keys.length)
         status = (keys[0].problem as RecipientReadiness['status']) || 'unusable'
-      if (discoveryFailed && !key) status = 'missing'
+      if (discoveryFailed.has(email) && !key) status = 'missing'
       recipients.push({
         email,
         status,
@@ -540,6 +672,7 @@ export class EncryptionService {
             : peerPrefersEncryption(this.state.peers[email]),
       })
     }
+    if (acceptedFirst) await this.save()
     return {
       senderReady,
       recipients,
@@ -666,6 +799,13 @@ export class EncryptionService {
         draft.identityId,
         [...draft.to, ...draft.cc, ...draft.bcc].map((a) => a.email),
       )
+      // The keys are picked below without waiting, so this is the last chance for a change.
+      for (const recipient of ready.recipients)
+        if (
+          recipient.status === 'ready' &&
+          this.state.accepted[recipient.email] !== recipient.fingerprint
+        )
+          recipient.status = 'changed'
       const blocked = ready.recipients.filter((r) => r.status !== 'ready')
       if (!ready.senderReady || blocked.length)
         throw new Error(

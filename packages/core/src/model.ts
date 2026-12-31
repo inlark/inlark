@@ -705,7 +705,8 @@ export interface Bootstrap {
 export interface EncryptionKeySummary {
   fingerprint: string
   email: string
-  sources: ('own' | 'import' | 'wkd' | 'autocrypt' | 'gossip')[]
+  /** `import` is a private key of the user's own; `manual` a public key they added for a contact. */
+  sources: ('own' | 'import' | 'wkd' | 'autocrypt' | 'gossip' | 'manual')[]
   confirmed: boolean
   accepted: boolean
   usable: boolean
@@ -713,6 +714,15 @@ export interface EncryptionKeySummary {
   publicKey: string
   retired?: boolean
   backup?: 'needed' | 'postponed' | 'done'
+}
+/** A contact's public key read from a file or pasted text, before anything is saved. */
+export interface EncryptionKeyPreview {
+  fingerprint: string
+  name?: string
+  created: string
+  expires?: string
+  usable: boolean
+  problem?: string
 }
 export interface EncryptionIdentity {
   accountId: string
@@ -777,6 +787,17 @@ export interface DesktopMailAPI {
   revokeEncryptionKey(fingerprint: string): Promise<EncryptionStatus>
   postponeEncryptionBackup(fingerprint: string): Promise<EncryptionStatus>
   discoverEncryptionKeys(email: string, refresh?: boolean): Promise<EncryptionKeySummary[]>
+  /** Reads a contact's public keys from a file or pasted text without saving them. */
+  readEncryptionKeys(email: string, data: string | Uint8Array): Promise<EncryptionKeyPreview[]>
+  /** Saves one of those keys and uses it for the contact. */
+  addEncryptionKey(
+    email: string,
+    data: string | Uint8Array,
+    fingerprint: string,
+    confirmed: boolean,
+  ): Promise<EncryptionStatus>
+  /** Forgets a key added by hand. */
+  removeEncryptionKey(email: string, fingerprint: string): Promise<EncryptionStatus>
   acceptEncryptionKey(
     email: string,
     fingerprint: string,

@@ -232,6 +232,21 @@ export function ProtectionBar({
   } else if (recipients && !readiness.data) {
     icon = 'spinner'
     text = 'Checking recipients’ keys…'
+  } else if (blocked.length === 1 && blocked[0].status === 'missing') {
+    tone = 'danger'
+    icon = AlertCircle
+    text =
+      'No key found for ' +
+      nameOf(blocked[0].email) +
+      '. Add their public key, or send without encryption.'
+    action = (
+      <>
+        {stop}
+        <Button size="small" onClick={() => onReview(blocked[0].email)}>
+          Add key…
+        </Button>
+      </>
+    )
   } else if (blocked.length) {
     tone = 'danger'
     icon = AlertCircle

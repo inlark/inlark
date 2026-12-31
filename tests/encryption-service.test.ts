@@ -646,6 +646,316 @@ it('rejects wrong-address WKD keys and stale or malformed Autocrypt headers with
     (await service.readiness(own.accountId, own.id, ['alice@encryption.test'])).recommend,
   ).toBe(false)
 })
+it('uses a contact key added from a file or text once chosen, and forgets it when removed', async () => {
+  const email = 'dave@encryption.test',
+    dave = await engine.generate('Dave', email),
+    data = 'Our key:\n' + dave.publicKey.replace(/^/gm, '  ') + '\nThanks'
+  const status = async () => (await service.readiness(own.accountId, own.id, [email])).recipients[0]
+  expect((await status()).status).toBe('missing')
+  // Reading a key only shows it.
+  expect(await service.readKeys('Dave@Encryption.test', data)).toEqual([
+    expect.objectContaining({ fingerprint: dave.fingerprint, name: 'Dave', usable: true }),
+  ])
+  expect((await status()).status).toBe('missing')
+  await service.addKey('Dave@Encryption.test', data, dave.fingerprint, false)
+  expect(await status()).toMatchObject({ status: 'ready', confirmed: false })
+  const message = { ...draft(), to: [{ name: 'Dave', email }], bcc: [] },
+    raw = await service.compose(message, own, 'manual@encryption.test', [])
+  const recipient = new CryptoEngine()
+  await recipient.load([dave])
+  const opened = await recipient.decrypt(armoredPayload(raw), [])
+  expect(Buffer.from(opened.data).toString()).toContain('PRIVATE BODY MARKER')
+  // The choice survives a restart.
+  const restarted = new EncryptionService(store, factory)
+  await restarted.init()
+  expect((await restarted.status()).keys.find((k) => k.email === email)).toMatchObject({
+    sources: ['manual'],
+    accepted: true,
+  })
+  // Adding it again, as a binary file this time, keeps it verified.
+  const [info] = await engine.inspect(dave.publicKey, email)
+  await service.addKey(email, data, dave.fingerprint, true)
+  await service.addKey(email, info.binary, dave.fingerprint, false)
+  expect(await status()).toMatchObject({ status: 'ready', confirmed: true })
+  await service.removeKey(email, dave.fingerprint)
+  expect((await status()).status).toBe('missing')
+  expect((await service.status()).keys.some((k) => k.email === email)).toBe(false)
+})
+it('replaces a found key with an added one and offers the found key again after removal', async () => {
+  const email = 'alice@encryption.test',
+    found = (await service.status()).keys.find((k) => k.email === email)!,
+    replacement = await engine.generate('Alice', email)
+  await service.addKey(email, replacement.publicKey, replacement.fingerprint, false)
+  const status = async () => (await service.readiness(own.accountId, own.id, [email])).recipients[0]
+  expect(await status()).toMatchObject({ status: 'ready', fingerprint: replacement.fingerprint })
+  await expect(service.removeKey(email, found.fingerprint)).rejects.toThrow('Only keys you added')
+  await service.removeKey(email, replacement.fingerprint)
+  expect(await status()).toMatchObject({ status: 'changed', fingerprint: undefined })
+  await service.accept(email, found.fingerprint, false)
+  expect(await status()).toMatchObject({ status: 'ready', fingerprint: found.fingerprint })
+})
+it('never encrypts to an unreviewed key after the accepted one was removed', async () => {
+  const email = 'dave@encryption.test',
+    added = await engine.generate('Dave', email),
+    other = await engine.generate('Dave', email),
+    [info] = await engine.inspect(other.publicKey, email),
+    publish = () =>
+      vi.mocked(publicFetch).mockResolvedValueOnce({
+        status: 200,
+        type: '',
+        bytes: Buffer.from(info.binary),
+      })
+  const status = async (from = service) =>
+    (await from.readiness(own.accountId, own.id, [email])).recipients[0].status
+  const send = () =>
+    service.compose(
+      { ...draft(), to: [{ name: 'Dave', email }], bcc: [] },
+      own,
+      'removed@encryption.test',
+      [],
+    )
+  await service.addKey(email, added.publicKey, added.fingerprint, true)
+  publish()
+  await service.discover(email, true)
+  expect(await status()).toBe('changed')
+  await service.removeKey(email, added.fingerprint)
+  expect(await status()).toBe('changed')
+  await expect(send()).rejects.toThrow('dave@encryption.test (changed)')
+  // The decision still stands after a restart.
+  const restarted = new EncryptionService(store, factory)
+  await restarted.init()
+  await restarted.unlock('vault-password')
+  expect(await status(restarted)).toBe('changed')
+  await service.accept(email, other.fingerprint, false)
+  expect(await status()).toBe('ready')
+  await expect(send()).resolves.toBeDefined()
+})
+it('keeps a key chosen while recipients are being checked, and encrypts only to it', async () => {
+  const email = 'dave@encryption.test',
+    first = await engine.generate('Dave', email),
+    chosen = await engine.generate('Dave', email),
+    [info] = await engine.inspect(first.publicKey, email)
+  // Pauses the next inspection of the first key until released.
+  let hold: { reached: () => void; released: Promise<void> } | undefined
+  const pausing = (): CryptoTransport => {
+    const transport = factory()
+    return {
+      ...transport,
+      call: (async (method: string, ...args: unknown[]) => {
+        const result = await (transport.call as Function)(method, ...args)
+        if (hold && method === 'inspect' && args[0] === info.publicKey) {
+          const { reached, released } = hold
+          hold = undefined
+          reached()
+          await released
+        }
+        return result
+      }) as CryptoTransport['call'],
+    }
+  }
+  const pause = () => {
+    let release = () => {}
+    const reached = new Promise<void>((resolve) => {
+      hold = { reached: resolve, released: new Promise((done) => (release = done)) }
+    })
+    return { reached, release: () => release() }
+  }
+  const racing = new EncryptionService(store, pausing)
+  await racing.init()
+  await racing.unlock('vault-password')
+  vi.mocked(publicFetch).mockResolvedValueOnce({
+    status: 200,
+    type: '',
+    bytes: Buffer.from(info.binary),
+  })
+  await racing.discover(email, true)
+  const { reached, release } = pause()
+  const sending = racing.compose(
+    { ...draft(), to: [{ name: 'Dave', email }], bcc: [] },
+    own,
+    'racing@encryption.test',
+    [],
+  )
+  await reached
+  await racing.addKey(email, chosen.publicKey, chosen.fingerprint, true)
+  release()
+  const message = armoredPayload(await sending),
+    keys = (await racing.status()).keys.filter((k) => k.email === email)
+  expect(keys.filter((k) => k.accepted).map((k) => k.fingerprint)).toEqual([chosen.fingerprint])
+  const recipient = new CryptoEngine()
+  await recipient.load([chosen])
+  expect(Buffer.from((await recipient.decrypt(message, [])).data).toString()).toContain(
+    'PRIVATE BODY MARKER',
+  )
+  await recipient.load([first])
+  await expect(recipient.decrypt(message, [])).rejects.toThrow()
+  await racing.lock()
+})
+it('blocks a send when a recipient’s key changes after it was checked', async () => {
+  const email = 'dave@encryption.test',
+    first = await engine.generate('Dave', email),
+    chosen = await engine.generate('Dave', email)
+  await service.addKey(email, first.publicKey, first.fingerprint, true)
+  const check = service.readiness.bind(service)
+  vi.spyOn(service, 'readiness').mockImplementationOnce(async (...args) => {
+    const ready = await check(...args)
+    await service.addKey(email, chosen.publicKey, chosen.fingerprint, true)
+    return ready
+  })
+  await expect(
+    service.compose(
+      { ...draft(), to: [{ name: 'Dave', email }], bcc: [] },
+      own,
+      'late@encryption.test',
+      [],
+    ),
+  ).rejects.toThrow('dave@encryption.test (changed)')
+})
+it('requires review of a key first found after the accepted one was removed', async () => {
+  const email = 'dave@encryption.test',
+    added = await engine.generate('Dave', email),
+    other = await engine.generate('Dave', email),
+    [info] = await engine.inspect(other.publicKey, email)
+  await service.addKey(email, added.publicKey, added.fingerprint, false)
+  await service.removeKey(email, added.fingerprint)
+  vi.mocked(publicFetch).mockResolvedValueOnce({
+    status: 200,
+    type: '',
+    bytes: Buffer.from(info.binary),
+  })
+  await service.discover(email, true)
+  expect((await service.readiness(own.accountId, own.id, [email])).recipients[0].status).toBe(
+    'changed',
+  )
+})
+it('refuses added keys that are private, unusable, unreadable, or for someone else', async () => {
+  const email = 'dave@encryption.test',
+    before = await service.status(),
+    dave = await engine.generate('Dave', email)
+  await expect(service.readKeys(email, dave.privateKey)).rejects.toThrow('private key')
+  await expect(service.readKeys(email, 'not a key')).rejects.toThrow('contain a public key')
+  await expect(service.readKeys(email, new Uint8Array([1, 2, 3]))).rejects.toThrow(
+    'contain a public key',
+  )
+  await expect(service.readKeys(email, await file('alice-public.asc'))).rejects.toThrow(
+    'This key is for alice@encryption.test, not dave@encryption.test.',
+  )
+  await expect(service.readKeys(own.email, await file('bob-public.asc'))).rejects.toThrow(
+    'your own address',
+  )
+  // A file can hold several people's keys; only this contact's count.
+  const both = (await file('alice-public.asc')).toString() + '\n' + dave.publicKey
+  expect((await service.readKeys(email, both)).map((k) => k.fingerprint)).toEqual([
+    dave.fingerprint,
+  ])
+  await expect(service.addKey(email, both, before.keys[0].fingerprint, true)).rejects.toThrow(
+    'Choose a key',
+  )
+  await engine.load([dave])
+  const revoked = await engine.revoke(dave.fingerprint)
+  expect(await service.readKeys(email, revoked)).toMatchObject([
+    { usable: false, problem: 'revoked' },
+  ])
+  await expect(service.addKey(email, revoked, dave.fingerprint, true)).rejects.toThrow(
+    'cannot be used',
+  )
+  // A revocation counts wherever it is among several copies of the key.
+  for (const copies of [
+    [revoked, dave.publicKey],
+    [dave.publicKey, revoked],
+  ]) {
+    expect(await service.readKeys(email, copies.join('\n'))).toMatchObject([
+      { fingerprint: dave.fingerprint, usable: false, problem: 'revoked' },
+    ])
+    await expect(service.addKey(email, copies.join('\n'), dave.fingerprint, true)).rejects.toThrow(
+      'cannot be used',
+    )
+  }
+  expect(await service.status()).toEqual(before)
+})
+it('refuses a key whose revocation arrives while it is being added', async () => {
+  const email = 'dave@encryption.test',
+    dave = await engine.generate('Dave', email),
+    inUse = await engine.generate('Dave', email),
+    [found] = await engine.inspect(dave.publicKey, email)
+  let merges = 0,
+    release = () => {},
+    reached = () => {}
+  const waiting = new Promise<void>((resolve) => (reached = resolve)),
+    released = new Promise<void>((resolve) => (release = resolve))
+  const slow = new EncryptionService(store, () => {
+    const transport = factory()
+    return {
+      ...transport,
+      call: (async (method: string, ...args: unknown[]) => {
+        const result = await (transport.call as Function)(method, ...args)
+        // The preview merges first; the second merge is the one that is saved.
+        if (method === 'mergePublic' && ++merges === 2) {
+          reached()
+          await released
+        }
+        return result
+      }) as CryptoTransport['call'],
+    }
+  })
+  await slow.init()
+  const publish = (binary: Uint8Array) =>
+    vi.mocked(publicFetch).mockResolvedValueOnce({
+      status: 200,
+      type: '',
+      bytes: Buffer.from(binary),
+    })
+  publish(found.binary)
+  await slow.discover(email, true)
+  await slow.addKey(email, inUse.publicKey, inUse.fingerprint, true)
+  await engine.load([dave])
+  const [revoked] = await engine.inspect(await engine.revoke(dave.fingerprint), email)
+  const adding = slow.addKey(email, dave.publicKey, dave.fingerprint, true)
+  await waiting
+  publish(revoked.binary)
+  await slow.discover(email, true)
+  release()
+  await expect(adding).rejects.toThrow('cannot be used')
+  // The revocation is kept, also on disk, and the key in use stays in use.
+  const restarted = new EncryptionService(store, factory)
+  await restarted.init()
+  for (const current of [slow, restarted]) {
+    const keys = (await current.status()).keys
+    expect(keys.find((k) => k.fingerprint === dave.fingerprint)).toMatchObject({
+      usable: false,
+      problem: 'revoked',
+      accepted: false,
+      retired: true,
+      sources: ['wkd'],
+    })
+    expect(keys.find((k) => k.fingerprint === inUse.fingerprint)).toMatchObject({
+      usable: true,
+      accepted: true,
+      confirmed: true,
+      retired: false,
+    })
+  }
+  await slow.unlock('vault-password')
+  const ready = await slow.readiness(own.accountId, own.id, [email])
+  expect(ready.recipients[0]).toMatchObject({ status: 'ready', fingerprint: inUse.fingerprint })
+  await slow.lock()
+})
+it('never revives a key it knows to be revoked from an older copy', async () => {
+  const email = 'dave@encryption.test',
+    dave = await engine.generate('Dave', email)
+  await engine.load([dave])
+  const [revoked] = await engine.inspect(await engine.revoke(dave.fingerprint), email)
+  vi.mocked(publicFetch).mockResolvedValueOnce({
+    status: 200,
+    type: '',
+    bytes: Buffer.from(revoked.binary),
+  })
+  await service.discover(email, true)
+  expect(await service.readKeys(email, dave.publicKey)).toMatchObject([{ problem: 'revoked' }])
+  await expect(service.addKey(email, dave.publicKey, dave.fingerprint, true)).rejects.toThrow(
+    'cannot be used',
+  )
+})
 it('exports and restores a Setup Message using a separate generated code and transfers encryption preference', async () => {
   await service.preference(own.accountId, own.id, true, true)
   const path = join(directory, 'setup.eml')

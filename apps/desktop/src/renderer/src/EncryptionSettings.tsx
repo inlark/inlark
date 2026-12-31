@@ -559,7 +559,7 @@ function ContactKeys({
       <h4>Contacts’ keys</h4>
       <p className="mt-0 mb-3.5 text-[12px] leading-[1.6] text-muted">
         Found automatically, from your contacts’ mail providers and from mail they send you. Look
-        someone up to check or verify their key.
+        someone up to check or verify their key, or to add one yourself.
       </p>
       <form
         className="contact-lookup flex gap-2"
@@ -645,7 +645,7 @@ function ContactKeys({
       {text && !list.length && (
         <p className="mt-3 mb-0 text-[12px] text-muted">
           {lookup
-            ? 'No saved key for this address yet. Look it up to search for one.'
+            ? 'No saved key for this address yet. Look it up to search for one or add it yourself.'
             : 'No saved keys match.'}
         </p>
       )}

@@ -451,6 +451,16 @@ export class MailService {
     this.encryption.discover(email, refresh)
   acceptEncryptionKey = (email: string, fingerprint: string, confirmed: boolean) =>
     this.encryption.accept(email, fingerprint, confirmed)
+  readEncryptionKeys = (email: string, data: string | Uint8Array) =>
+    this.encryption.readKeys(email, data)
+  addEncryptionKey = (
+    email: string,
+    data: string | Uint8Array,
+    fingerprint: string,
+    confirmed: boolean,
+  ) => this.encryption.addKey(email, data, fingerprint, confirmed)
+  removeEncryptionKey = (email: string, fingerprint: string) =>
+    this.encryption.removeKey(email, fingerprint)
   encryptionReadiness = (accountId: string, identityId: string, recipients: string[]) =>
     this.encryption.readiness(accountId, identityId, recipients)
   unlockEncryption = async (password?: string) => {
