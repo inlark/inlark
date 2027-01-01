@@ -31,7 +31,7 @@ const footer = [
   </div>
   <div class="wrap flex flex-col gap-2 pb-10 text-[0.8125rem] text-ink-3 sm:flex-row sm:justify-between">
     <p>
-      © 2026{' '}
+      © <time data-copyright-year>{new Date().getUTCFullYear()}</time>{' '}
       <a
         href={links.portfolio}
         rel="author"
@@ -49,6 +49,11 @@ const footer = [
     </p>
   </div>
 </footer>
+
+<script>
+  const year = document.querySelector('[data-copyright-year]')
+  if (year) year.textContent = String(new Date().getUTCFullYear())
+</script>
 
 <style>
   footer {
