@@ -387,6 +387,16 @@ export function App() {
     getNextPageParam: (last) => last.next,
     enabled: accounts.length > 0,
   })
+  // Show each manual request for at least one turn, including any wait for a queued reload.
+  const [manualRefreshes, setManualRefreshes] = useState(0)
+  const refreshMail = () => {
+    setManualRefreshes((count) => count + 1)
+    void Promise.allSettled([
+      refresh(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
+    ]).then(() => setManualRefreshes((count) => count - 1))
+  }
+  const refreshing = manualRefreshes > 0 || (mail.isFetching && !mail.isFetchingNextPage)
   const conversations = useMemo(
     () => listConversations(mail.data?.pages || [], pending, queryId),
     [mail.data, pending, queryId],
@@ -1288,7 +1298,7 @@ export function App() {
       compose: { run: () => void compose() },
       search: { run: focusSearch },
       refresh: {
-        run: () => void refresh(),
+        run: refreshMail,
         enabled: true,
         // F5 must refresh mail instead of reloading the app even when search has focus.
         // Keep custom letter bindings quiet while typing; modifier chords remain available.
@@ -1673,7 +1683,7 @@ export function App() {
       icon: RefreshCw,
       key: keys('refresh'),
       keywords: 'refresh sync reload',
-      run: () => void refresh(),
+      run: refreshMail,
     },
     ...(view !== 'drafts' && !route.thread
       ? [
@@ -2084,6 +2094,7 @@ export function App() {
       className={cn(
         'app-shell flex h-full min-w-0 pt-[max(8px,var(--titlebar-height))] pb-2 pr-2 pl-0 bg-sidebar',
         '[--row-height:64px] [--rail:224px]',
+        '[--mail-header:52px] [--mail-toolbar:42px] [--mail-footer:36px]',
         '[&.sidebar-collapsed]:[--rail:64px] [&.density-compact]:[--row-height:44px]',
         'max-[1100px]:[&:not(.sidebar-collapsed)]:[--rail:204px] max-[700px]:[&:not(.sidebar-collapsed)]:[--rail:188px]',
         collapsed && 'sidebar-collapsed',
@@ -2192,7 +2203,7 @@ export function App() {
           )
         ) : (
           <>
-            <div className="list-heading flex shrink-0 items-center gap-x-2 gap-y-3 px-(--mail-gutter) pt-4.5 pb-3.5 @max-[640px]/mail:flex-wrap">
+            <div className="list-heading flex min-h-(--mail-header) shrink-0 items-start gap-x-2 gap-y-3 px-(--mail-gutter) py-2.5 @max-[640px]/mail:flex-wrap">
               <div className="list-title min-w-0 flex-1">
                 <div className="flex items-center gap-3">
                   <h1 className="flex min-w-0 items-center gap-2.5 text-[21px] font-semibold leading-8 tracking-[-0.55px] text-strong">
@@ -2348,16 +2359,18 @@ export function App() {
                   <ShortcutHint id="search" className="ml-2 max-w-20 overflow-hidden" />
                 </Button>
               )}
-              <div className="list-heading-actions flex shrink-0 items-center gap-1">
+              <div className="list-heading-actions flex h-8 shrink-0 items-center gap-1">
                 <IconButton
                   label="Refresh mail"
                   shortcut={keys('refresh')}
-                  onClick={() => void refresh()}
+                  aria-busy={refreshing}
+                  onClick={refreshMail}
                 >
                   <RefreshCw
                     size={16}
                     className={cn(
-                      mail.isFetching && !mail.isFetchingNextPage && 'spin animate-spin',
+                      refreshing && 'spin motion-safe:animate-spin',
+                      manualRefreshes > 0 && 'text-primary motion-safe:[animation-duration:700ms]',
                     )}
                   />
                 </IconButton>
@@ -2423,7 +2436,7 @@ export function App() {
             {view !== 'drafts' && (
               <div
                 className={cn(
-                  'list-toolbar flex h-10.5 shrink-0 items-center gap-4 border-b border-border-strong px-(--mail-gutter)',
+                  'list-toolbar flex h-(--mail-toolbar) shrink-0 items-center gap-4 border-b border-border-strong px-(--mail-gutter)',
                   '@max-[900px]/mail:gap-3',
                 )}
               >
@@ -2816,7 +2829,7 @@ export function App() {
             )}
             <footer
               className={cn(
-                'list-footer flex min-h-9 shrink-0 items-center justify-between gap-4 border-t border-border-strong px-(--mail-gutter)',
+                'list-footer flex min-h-(--mail-footer) shrink-0 items-center justify-between gap-4 border-t border-border-strong px-(--mail-gutter)',
                 'text-[11px] text-muted [&>span]:flex [&>span]:items-center [&>span]:gap-2',
               )}
             >
