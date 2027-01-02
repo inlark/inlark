@@ -113,6 +113,7 @@ import {
 import { messageText } from './message-text'
 import { signatureBlock, signatureText } from './signature'
 import { textSignatureMarker } from './composer-document'
+import type { ComposerMode } from './Composer'
 import {
   conversationSelection,
   focusAfterRemoval,
@@ -256,6 +257,7 @@ export function App() {
     [settingsTab, setSettingsTab] = useState('general'),
     [addingAccount, setAddingAccount] = useState(false)
   const [composer, setComposer] = useState<Draft>(),
+    [composerMode, setComposerMode] = useState<ComposerMode>('writing'),
     [openingDraft, setOpeningDraft] = useState(false),
     [paletteOpen, setPaletteOpen] = useState(false),
     [help, setHelp] = useState(false)
@@ -547,8 +549,9 @@ export function App() {
   useEffect(() => {
     localStorage.setItem('mail-density', density)
   }, [density])
+  const composerActive = !!composer && (composerMode === 'writing' || composerMode === 'popup')
   const blocked =
-    !!composer ||
+    composerActive ||
     openingDraft ||
     settingsOpen ||
     paletteOpen ||
@@ -716,11 +719,19 @@ export function App() {
         : targetAccounts(targets),
       action,
     )?.reason
+  // A second compose, reply or mailto must never replace an open editor's unsaved work.
+  const resumeComposer = (differentDraft: boolean) => {
+    setComposerMode('writing')
+    document.querySelector<HTMLElement>('.compose-editor')?.focus()
+    if (differentDraft) notify('Save and close the current draft before opening another.', 'info')
+  }
   const compose = async (
     message?: Message,
     kind: 'reply' | 'replyAll' | 'forward' = 'reply',
     partial: Partial<Draft> = {},
   ) => {
+    if (composer) return resumeComposer(!!message || Object.keys(partial).length > 0)
+    if (openingDraft) return
     const id =
       message?.accountId ||
       newMessageAccount(accounts, route.account, settings.defaultAccountId)?.id
@@ -826,7 +837,8 @@ export function App() {
         draft.attachments = (
           await api.stageRemoteAttachments(id, message.attachments, draft.encryption === 'encrypt')
         ).map((a) => ({ ...a, cid: undefined }))
-      setComposer(draft)
+      setComposerMode('writing')
+      setComposer((current) => current ?? draft)
     } catch (e) {
       fail(e)
     }
@@ -919,6 +931,7 @@ export function App() {
   }
   const openDraft = async (item: DraftItem) => {
     if (openingDraft) return
+    if (composer) return resumeComposer(item.kind !== 'local' || item.draft.id !== composer.id)
     setOpeningDraft(true)
     try {
       const draft = await draftForEditor(item, api, unlock)
@@ -937,6 +950,7 @@ export function App() {
         setFocused((key) => (key === item.key ? 'local:' + draft.id : key))
         void queryClient.invalidateQueries({ queryKey: ['drafts'] })
       }
+      setComposerMode('writing')
       setComposer((current) => current ?? draft)
     } catch (e) {
       fail(e)
@@ -990,6 +1004,10 @@ export function App() {
   const discardDraftItems = (candidates: DraftItem[]) => {
     const items = candidates.filter(deletable)
     if (!items.length) return
+    if (composer && items.some((item) => item.kind === 'local' && item.draft.id === composer.id)) {
+      notify('Discard the open draft from the composer.', 'info')
+      return
+    }
     setDiscarding((current) => new Set([...current, ...items.flatMap(discardKeys)]))
     setDraftSelected(new Set())
     // The deletion waits for its own toast: it is committed when the toast leaves, and undoing
@@ -1100,7 +1118,7 @@ export function App() {
       void api.ready().catch((e) => fail(e))
     }
     return unsubscribe
-  }, [accounts, queryId, !!boot.data])
+  }, [accounts, queryId, !!boot.data, composer])
   useEffect(() => {
     if (accounts.length && pendingMailto.current) {
       const url = pendingMailto.current
@@ -1280,7 +1298,7 @@ export function App() {
     {
       commandMenu: {
         run: () => setPaletteOpen((p) => !p),
-        enabled: !composer,
+        enabled: !composerActive,
         ignoreInputs: ignoreInputsForCommand,
       },
       settings: { run: () => openSettings(), ignoreInputs: ignoreInputsForCommand },
@@ -1957,23 +1975,10 @@ export function App() {
       <Toaster />
       <AuthAnnouncer />
       <Suspense fallback={<ProgressToast text="Opening…" />}>
-        {composer && (
-          <Composer
-            key={composer.id}
-            initial={composer}
-            suggestions={suggestions}
-            accounts={accounts}
-            settings={settings}
-            onClose={() => setComposer(undefined)}
-            onOpenAccounts={() => openSettings('accounts')}
-            onOpenEncryption={() => openSettings('encryption')}
-            notify={notify}
-            onSaved={() => void queryClient.invalidateQueries({ queryKey: ['drafts'] })}
-          />
-        )}
         {settingsOpen && (
           <SettingsPanel
             open={settingsOpen}
+            composing={!!composer}
             onClose={() => setSettingsOpen(false)}
             bootstrap={bootstrap}
             onChange={(settings) =>
@@ -2123,6 +2128,37 @@ export function App() {
         )}
       >
         <UpdateNotice status={updateStatus} />
+        {/* Keep the portal's tab stop before the mailbox so Tab can leave the editor. */}
+        {composer && (
+          <Suspense fallback={<ProgressToast text="Opening…" />}>
+            {/* React focus events include the composer's portaled dialogs and menus. */}
+            <div
+              className="contents"
+              onFocusCapture={(event) => {
+                if (composerMode !== 'minimized')
+                  setComposerMode(event.target.closest('.composer') ? 'writing' : 'popup')
+              }}
+              onBlurCapture={() => {
+                if (composerMode !== 'minimized') setComposerMode('reading')
+              }}
+            >
+              <Composer
+                key={composer.id}
+                initial={composer}
+                mode={composerMode}
+                onModeChange={setComposerMode}
+                suggestions={suggestions}
+                accounts={accounts}
+                settings={settings}
+                onClose={() => setComposer(undefined)}
+                onOpenAccounts={() => openSettings('accounts')}
+                onOpenEncryption={() => openSettings('encryption')}
+                notify={notify}
+                onSaved={() => void queryClient.invalidateQueries({ queryKey: ['drafts'] })}
+              />
+            </div>
+          </Suspense>
+        )}
         {!boot.data ? (
           <EmptyState
             icon={Mail}
@@ -2705,7 +2741,7 @@ export function App() {
                   accounts={accounts}
                   selected={draftSelected}
                   focused={focused}
-                  editing={!!composer || openingDraft}
+                  editing={openingDraft}
                   onFocus={setFocused}
                   onOpen={(item) => void openDraft(item)}
                   onSelect={toggleDraft}
